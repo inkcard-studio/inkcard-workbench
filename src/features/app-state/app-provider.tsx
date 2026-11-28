@@ -1,0 +1,349 @@
+import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import { toaster } from "~/components/ui/toaster";
+import { createBleController } from "~/infra/ble/ble";
+import type { BatteryInfo } from "~/infra/ble/ble";
+import { preloadBitmapFonts } from "~/infra/canvas/bitmap-font";
+import { SCREEN_PROFILES } from "~/types";
+import type {
+  CardPlugin,
+  Orientation,
+  PersistedState,
+  SavedScheme,
+  ScreenProfileId,
+  TemplateValues,
+  ToastKind,
+} from "~/types";
+import { AppContext } from "~/features/app-state/use-app";
+import type { AppContextValue, ValuesPatch } from "~/features/app-state/use-app";
+
+const STORAGE_KEY = "inkcard_state_v1";
+
+function cloneJson<T>(obj: T): T {
+  return JSON.parse(JSON.stringify(obj)) as T;
+}
+
+function loadState(): PersistedState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      const screenSize: ScreenProfileId = parsed.screenSize === "290" ? "290" : "213";
+      return {
+        values: parsed.values ?? {},
+        orientations: parsed.orientations ?? {},
+        inverts: parsed.inverts ?? {},
+        layouts: parsed.layouts ?? {},
+        savedSchemes: parsed.savedSchemes ?? {},
+        flip180: Boolean(parsed.flip180),
+        screenSize,
+      };
+    }
+  } catch (err) {
+    console.warn("Failed to load persisted InkCard state:", err);
+  }
+  return {
+    values: {},
+    orientations: {},
+    inverts: {},
+    layouts: {},
+    savedSchemes: {},
+    flip180: false,
+    screenSize: "213",
+  };
+}
+
+interface AppProviderProps {
+  children: ReactNode;
+}
+
+export function AppProvider(props: AppProviderProps) {
+  const { children } = props;
+  const [state, setState] = useState<PersistedState>(() => loadState());
+  const [bleConnected, setBleConnected] = useState(false);
+  const [bleConnecting, setBleConnecting] = useState(false);
+  const [isVirtualDevice, setIsVirtualDevice] = useState(false);
+  const [bleName, setBleName] = useState("");
+  const [battery, setBattery] = useState<BatteryInfo | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [progressPct, setProgressPct] = useState(0);
+  const [progressText, setProgressText] = useState("推送到墨水屏");
+  const [toastMsg, setToastMsg] = useState("所见即所得 · 三色屏刷新约 15 秒");
+  const [toastKind, setToastKind] = useState<ToastKind>("");
+  const [bleLog, setBleLog] = useState("");
+
+  useEffect(() => {
+    void preloadBitmapFonts();
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (err) {
+        console.warn("Failed to persist InkCard state:", err);
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+
+  const [ble] = useState(() =>
+    createBleController({
+      onLog(msg) {
+        const ts = new Date().toTimeString().slice(0, 8);
+        setBleLog((prev) => `[${ts}] ${msg}\n${prev.slice(0, 4000)}`);
+      },
+      onToast(msg, cls = "") {
+        setToastMsg(msg);
+        setToastKind(cls);
+        // Avoid duplicating toast when the active page already displays inline status/error
+        const hashOrPath = typeof window !== "undefined" ? `${window.location.pathname}${window.location.hash}` : "";
+        const hasInlineError = cls === "err" && (hashOrPath === "/" || hashOrPath.endsWith("#/"));
+        const isEditorRoute = hashOrPath.includes("/cards/");
+        if ((cls === "ok" || cls === "err") && !hasInlineError && !isEditorRoute) {
+          toaster.create({
+            title: msg,
+            type: cls === "ok" ? "success" : "error",
+            duration: cls === "err" ? 4500 : 2800,
+            closable: true,
+          });
+        }
+      },
+      onProgress(pct, text) {
+        setProgressPct(pct);
+        setProgressText(text);
+      },
+      onConnChange(connected, name) {
+        setBleConnected(connected);
+        setBleName(name);
+      },
+      onConnectingChange(busy) {
+        setBleConnecting(busy);
+      },
+      onUploadingChange(busy) {
+        setUploading(busy);
+      },
+      onBatteryChange(info) {
+        setBattery(info);
+      },
+      onScreenSizeChange(w, h) {
+        const next: ScreenProfileId | null = w === 128 && h === 296 ? "290" : w === 122 && h === 250 ? "213" : null;
+        if (!next) return;
+        setState((prev) => (prev.screenSize === next ? prev : { ...prev, screenSize: next }));
+      },
+    }),
+  );
+
+  const value = useMemo<AppContextValue>(() => {
+    const showToast = (msg: string, kind: ToastKind = "") => {
+      setToastMsg(msg);
+      setToastKind(kind);
+      const hashOrPath = typeof window !== "undefined" ? `${window.location.pathname}${window.location.hash}` : "";
+      const isEditorRoute = hashOrPath.includes("/cards/");
+      if ((kind === "ok" || kind === "err") && !isEditorRoute) {
+        toaster.create({
+          title: msg,
+          type: kind === "ok" ? "success" : "error",
+          duration: kind === "err" ? 4500 : 2800,
+          closable: true,
+        });
+      }
+    };
+
+    const getValues = (card: CardPlugin): TemplateValues => {
+      const saved = state.values[card.id];
+      if (!saved) return cloneJson(card.defaults);
+      return { ...cloneJson(card.defaults), ...saved };
+    };
+
+    const patchValues = (card: CardPlugin, patchOrFn: ValuesPatch) => {
+      setState((prev) => {
+        const cur = { ...cloneJson(card.defaults), ...prev.values[card.id] };
+        const patch = typeof patchOrFn === "function" ? patchOrFn(cur) : patchOrFn;
+        const next: TemplateValues = { ...cur };
+        for (const [k, v] of Object.entries(patch)) {
+          if (v !== undefined) next[k] = v;
+        }
+        return { ...prev, values: { ...prev.values, [card.id]: next } };
+      });
+    };
+
+    const resetValues = (card: CardPlugin) => {
+      setState((prev) => {
+        if (card.capabilities?.photo) {
+          const cur = { ...cloneJson(card.defaults), ...prev.values[card.id] };
+          return {
+            ...prev,
+            values: { ...prev.values, [card.id]: { ...cur, zoom: "1.0", posX: "0", posY: "0" } },
+          };
+        }
+        if (card.capabilities?.draw) {
+          const cur = { ...cloneJson(card.defaults), ...prev.values[card.id] };
+          return {
+            ...prev,
+            values: { ...prev.values, [card.id]: { ...cur, strokes: [] } },
+          };
+        }
+        return {
+          ...prev,
+          values: { ...prev.values, [card.id]: cloneJson(card.defaults) },
+        };
+      });
+    };
+
+    const getOrientation = (card: CardPlugin): Orientation => state.orientations[card.id] ?? card.defaultOrientation;
+
+    const setOrientation = (cardId: string, ori: Orientation) => {
+      setState((prev) => ({
+        ...prev,
+        orientations: { ...prev.orientations, [cardId]: ori },
+      }));
+    };
+
+    const getLayoutId = (cardId: string): string | undefined => state.layouts[cardId];
+
+    const setLayoutId = (cardId: string, layoutId: string) => {
+      setState((prev) => ({
+        ...prev,
+        layouts: { ...prev.layouts, [cardId]: layoutId },
+      }));
+    };
+
+    const getInvert = (cardId: string): boolean => Boolean(state.inverts[cardId]);
+
+    const toggleInvert = (cardId: string) => {
+      setState((prev) => ({
+        ...prev,
+        inverts: { ...prev.inverts, [cardId]: !prev.inverts[cardId] },
+      }));
+    };
+
+    const getSchemes = (cardId: string): SavedScheme[] => state.savedSchemes[cardId] ?? [];
+
+    const saveScheme = (card: CardPlugin, name: string) => {
+      const vals = getValues(card);
+      const scheme: SavedScheme = {
+        id: String(Date.now()),
+        name,
+        values: cloneJson(vals),
+        orientation: getOrientation(card),
+        invert: getInvert(card.id),
+        layoutId: getLayoutId(card.id),
+      };
+      setState((prev) => {
+        const list = [scheme, ...(prev.savedSchemes[card.id] ?? [])].slice(0, 12);
+        return {
+          ...prev,
+          savedSchemes: { ...prev.savedSchemes, [card.id]: list },
+        };
+      });
+      showToast(`已保存方案「${name}」`, "ok");
+    };
+
+    const applyScheme = (card: CardPlugin, scheme: SavedScheme) => {
+      setState((prev) => ({
+        ...prev,
+        values: { ...prev.values, [card.id]: cloneJson(scheme.values) },
+        orientations: { ...prev.orientations, [card.id]: scheme.orientation },
+        inverts: { ...prev.inverts, [card.id]: Boolean(scheme.invert) },
+        layouts: scheme.layoutId ? { ...prev.layouts, [card.id]: scheme.layoutId } : prev.layouts,
+      }));
+      showToast(`已切换到方案「${scheme.name}」`, "ok");
+    };
+
+    const deleteScheme = (cardId: string, schemeId: string) => {
+      setState((prev) => ({
+        ...prev,
+        savedSchemes: {
+          ...prev.savedSchemes,
+          [cardId]: (prev.savedSchemes[cardId] ?? []).filter((s) => s.id !== schemeId),
+        },
+      }));
+    };
+
+    const setFlip180 = (val: boolean) => {
+      setState((prev) => ({ ...prev, flip180: val }));
+    };
+
+    const connectVirtualDevice = (screenSize: ScreenProfileId) => {
+      const profile = SCREEN_PROFILES[screenSize];
+      setState((prev) => (prev.screenSize === screenSize ? prev : { ...prev, screenSize }));
+      setIsVirtualDevice(true);
+      setBleConnected(true);
+      setBleConnecting(false);
+      setBleName(`虚拟价签 ${profile.shortLabel}`);
+      setBattery({ mv: 3020, pct: 95, low: false });
+      const ts = new Date().toTimeString().slice(0, 8);
+      setBleLog(
+        (prev) => `[${ts}] [虚拟设备] 已连接 ${profile.label}（仅本地预览，不支持真实发送）\n${prev.slice(0, 4000)}`,
+      );
+      setToastMsg("虚拟设备已就绪 · 仅支持本地预览，不支持真实发送");
+      setToastKind("");
+    };
+
+    const disconnectDevice = async () => {
+      if (isVirtualDevice) {
+        setIsVirtualDevice(false);
+        setBleConnected(false);
+        setBleName("");
+        setBattery(null);
+        setToastMsg("所见即所得 · 三色屏刷新约 15 秒");
+        setToastKind("");
+        return;
+      }
+      await ble.toggleConnect();
+    };
+
+    const screenProfile = SCREEN_PROFILES[state.screenSize] ?? SCREEN_PROFILES["213"];
+
+    return {
+      state,
+      getValues,
+      patchValues,
+      resetValues,
+      getOrientation,
+      setOrientation,
+      getLayoutId,
+      setLayoutId,
+      getInvert,
+      toggleInvert,
+      getSchemes,
+      saveScheme,
+      applyScheme,
+      deleteScheme,
+      setFlip180,
+      screenProfile,
+      ble,
+      bleConnected,
+      bleConnecting,
+      isVirtualDevice,
+      connectVirtualDevice,
+      disconnectDevice,
+      bleName,
+      battery,
+      uploading,
+      progressPct,
+      progressText,
+      toastMsg,
+      toastKind,
+      showToast,
+      bleLog,
+    };
+  }, [
+    state,
+    ble,
+    bleConnected,
+    bleConnecting,
+    isVirtualDevice,
+    bleName,
+    battery,
+    uploading,
+    progressPct,
+    progressText,
+    toastMsg,
+    toastKind,
+    bleLog,
+  ]);
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}

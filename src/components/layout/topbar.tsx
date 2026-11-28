@@ -1,0 +1,361 @@
+import {
+  Badge,
+  Box,
+  Button,
+  Flex,
+  HStack,
+  Heading,
+  Icon,
+  IconButton,
+  Popover,
+  Portal,
+  SimpleGrid,
+  Stack,
+  Text,
+} from "@chakra-ui/react";
+import { useState } from "react";
+import {
+  LuBatteryCharging,
+  LuChevronDown,
+  LuChevronLeft,
+  LuLayoutGrid,
+  LuMonitor,
+  LuPower,
+  LuSettings,
+  LuSmartphone,
+  LuWrench,
+} from "react-icons/lu";
+import { useLocation, useNavigate, useParams } from "react-router";
+import { Tooltip } from "~/components/ui/tooltip";
+import { useApp } from "~/features/app-state/use-app";
+import { getCardById } from "~/features/cards";
+
+const NAV_TABS = [
+  { to: "/", label: "卡片", icon: LuLayoutGrid, match: (p: string) => p === "/" || p.startsWith("/cards/") },
+  { to: "/tools", label: "硬件工具", icon: LuWrench, match: (p: string) => p === "/tools" || p.startsWith("/tools/") },
+  { to: "/device", label: "设备", icon: LuSmartphone, match: (p: string) => p === "/device" },
+] as const;
+
+export function Topbar() {
+  const { pathname } = useLocation();
+  const { templateId } = useParams();
+  const navigate = useNavigate();
+  const { ble, bleConnected, bleConnecting, isVirtualDevice, disconnectDevice, bleName, battery, screenProfile } =
+    useApp();
+  const [devicePopoverOpen, setDevicePopoverOpen] = useState(false);
+
+  const isTopLevel = pathname === "/" || pathname === "/tools" || pathname === "/device";
+  const isToolSubRoute = pathname.startsWith("/tools/");
+  const isToolsSection = pathname === "/tools" || isToolSubRoute;
+
+  let pageTitle = "";
+  if (pathname === "/tools/ota") {
+    pageTitle = "Telink BLE OTA 升级";
+  } else if (pathname === "/tools/sws") {
+    pageTitle = "SWS 串口单线烧录器";
+  } else if (pathname === "/tools/uart") {
+    pageTitle = "BLE-UART 双通道上位机";
+  } else if (templateId) {
+    pageTitle = getCardById(templateId)?.title ?? "编辑卡片";
+  }
+
+  const blePalette = bleConnected ? (battery?.low ? "red" : "green") : bleConnecting ? "orange" : "red";
+
+  function handleDisconnect() {
+    setDevicePopoverOpen(false);
+    void disconnectDevice();
+  }
+
+  function handleGoDevice() {
+    setDevicePopoverOpen(false);
+    void navigate("/device");
+  }
+
+  return (
+    <Box
+      as="header"
+      className="topbar-safe"
+      position="sticky"
+      top="0"
+      zIndex={40}
+      w="full"
+      px={{ base: "0", md: "4", lg: "6" }}
+      borderBottomWidth="1px"
+      borderColor="border.card"
+      bg="bg.nav"
+    >
+      <Flex
+        mx="auto"
+        maxW="1120px"
+        h="57px"
+        align="center"
+        justify="space-between"
+        gap="2"
+        px={{ base: "3", sm: "5", lg: "8" }}
+        borderInlineWidth={{ base: "0", md: "1px" }}
+        borderColor="border.card"
+        position="relative"
+      >
+        {/* Top seam diamond markers sit on header's own bottom border so they are never clipped */}
+        <Box
+          display={{ base: "none", md: "block" }}
+          position="absolute"
+          bottom="-3.5px"
+          left="-3.5px"
+          zIndex={1}
+          boxSize="6px"
+          transform="rotate(45deg)"
+          borderWidth="1px"
+          borderColor="border.emphasized"
+          bg="bg.surface"
+          pointerEvents="none"
+        />
+        <Box
+          display={{ base: "none", md: "block" }}
+          position="absolute"
+          bottom="-3.5px"
+          right="-3.5px"
+          zIndex={1}
+          boxSize="6px"
+          transform="rotate(45deg)"
+          borderWidth="1px"
+          borderColor="border.emphasized"
+          bg="bg.surface"
+          pointerEvents="none"
+        />
+
+        <HStack minW="0" gap="5">
+          {isTopLevel ? (
+            <HStack minW="0" gap="2.5">
+              <Flex
+                boxSize="7"
+                flexShrink={0}
+                align="center"
+                justify="center"
+                rounded="md"
+                bg="brand.solid"
+                color="white"
+                fontFamily="mono"
+                fontSize="10px"
+                fontWeight="bold"
+                letterSpacing="wider"
+              >
+                INK
+              </Flex>
+              <Heading as="h1" fontFamily="serif" size="md" fontWeight="semibold" letterSpacing="-0.02em" truncate>
+                InkCard
+              </Heading>
+            </HStack>
+          ) : (
+            <HStack minW="0" gap="2">
+              <IconButton
+                aria-label="返回"
+                title="返回"
+                size="xs"
+                h="7"
+                w="7"
+                variant="ghost"
+                onClick={() => navigate(isToolSubRoute ? "/tools" : "/")}
+              >
+                <Icon boxSize="17px">
+                  <LuChevronLeft />
+                </Icon>
+              </IconButton>
+              <Heading as="h1" fontFamily="serif" size="sm" fontWeight="semibold" truncate>
+                {pageTitle}
+              </Heading>
+            </HStack>
+          )}
+
+          {/* Zed.dev-style flat top navigation links (no segmented pill container) */}
+          {isTopLevel && (
+            <HStack as="nav" aria-label="主导航" display={{ base: "none", md: "flex" }} gap="1" h="57px">
+              {NAV_TABS.map((tab) => {
+                const active = tab.match(pathname);
+                return (
+                  <Button
+                    key={tab.to}
+                    variant="plain"
+                    h="57px"
+                    px="3"
+                    rounded="none"
+                    fontSize="sm"
+                    fontWeight={active ? "semibold" : "normal"}
+                    color={active ? "fg" : "fg.muted"}
+                    position="relative"
+                    _hover={{ color: "fg" }}
+                    _after={
+                      active
+                        ? {
+                            content: '""',
+                            position: "absolute",
+                            left: "3",
+                            right: "3",
+                            bottom: "0",
+                            h: "2px",
+                            bg: "brand.solid",
+                          }
+                        : undefined
+                    }
+                    onClick={() => navigate(tab.to)}
+                  >
+                    {tab.label}
+                  </Button>
+                );
+              })}
+            </HStack>
+          )}
+        </HStack>
+
+        <HStack flexShrink={0} gap="1.5">
+          {!isToolsSection &&
+            (bleConnected ? (
+              <Popover.Root
+                open={devicePopoverOpen}
+                onOpenChange={(e) => setDevicePopoverOpen(e.open)}
+                positioning={{ placement: "bottom-end", gutter: 8 }}
+              >
+                <Popover.Trigger asChild>
+                  <Button
+                    size="xs"
+                    h="7"
+                    rounded="md"
+                    fontFamily="mono"
+                    variant="subtle"
+                    colorPalette={blePalette}
+                    px="2.5"
+                  >
+                    <Box boxSize="2" rounded="full" flexShrink={0} bg={battery?.low ? "red.500" : "green.500"} />
+                    <Text maxW="92px" truncate>
+                      {bleName || "已连接"}
+                    </Text>
+                    {battery && (
+                      <Badge size="xs" variant="solid" colorPalette={battery.low ? "red" : "green"} rounded="sm">
+                        {battery.pct}%
+                      </Badge>
+                    )}
+                    <Icon boxSize="12px" opacity={0.7}>
+                      <LuChevronDown />
+                    </Icon>
+                  </Button>
+                </Popover.Trigger>
+                <Portal>
+                  <Popover.Positioner>
+                    <Popover.Content
+                      w="276px"
+                      rounded="lg"
+                      borderWidth="1px"
+                      borderColor="border.card"
+                      bg="bg.surface"
+                      shadow="lg"
+                      p="0"
+                    >
+                      <Popover.Body p="3.5">
+                        <Stack gap="3">
+                          <HStack justify="space-between" gap="2">
+                            <HStack gap="2" minW="0">
+                              <Box
+                                boxSize="2"
+                                rounded="full"
+                                flexShrink={0}
+                                bg={battery?.low ? "red.500" : "green.500"}
+                              />
+                              <Text fontFamily="mono" fontSize="sm" fontWeight="bold" truncate>
+                                {bleName || "InkCard"}
+                              </Text>
+                            </HStack>
+                            <Badge
+                              size="xs"
+                              variant="subtle"
+                              colorPalette={isVirtualDevice ? "orange" : "green"}
+                              fontFamily="mono"
+                              rounded="sm"
+                            >
+                              {isVirtualDevice ? "虚拟测试" : "已连接"}
+                            </Badge>
+                          </HStack>
+
+                          <Stack gap="2" rounded="md" borderWidth="1px" borderColor="border.card" bg="bg.inset" p="2.5">
+                            <HStack justify="space-between" fontSize="xs">
+                              <HStack gap="1.5" color="fg.muted">
+                                <Icon boxSize="13px">
+                                  <LuMonitor />
+                                </Icon>
+                                <Text>屏幕规格</Text>
+                              </HStack>
+                              <Text fontFamily="mono" fontWeight="medium">
+                                {screenProfile.label}
+                              </Text>
+                            </HStack>
+                            <HStack justify="space-between" fontSize="xs">
+                              <HStack gap="1.5" color="fg.muted">
+                                <Icon boxSize="13px">
+                                  <LuBatteryCharging />
+                                </Icon>
+                                <Text>电池状态</Text>
+                              </HStack>
+                              <Text fontFamily="mono" fontWeight="medium" color={battery?.low ? "red.500" : undefined}>
+                                {battery ? `${(battery.mv / 1000).toFixed(2)}V · ${battery.pct}%` : "未读取"}
+                              </Text>
+                            </HStack>
+                          </Stack>
+
+                          <SimpleGrid columns={2} gap="2">
+                            <Button
+                              size="xs"
+                              h="7"
+                              rounded="md"
+                              fontFamily="mono"
+                              variant="outline"
+                              onClick={handleGoDevice}
+                            >
+                              <Icon boxSize="12px">
+                                <LuSettings />
+                              </Icon>
+                              设备管理
+                            </Button>
+                            <Button
+                              size="xs"
+                              h="7"
+                              rounded="md"
+                              fontFamily="mono"
+                              variant="outline"
+                              colorPalette="red"
+                              onClick={handleDisconnect}
+                            >
+                              <Icon boxSize="12px">
+                                <LuPower />
+                              </Icon>
+                              断开连接
+                            </Button>
+                          </SimpleGrid>
+                        </Stack>
+                      </Popover.Body>
+                    </Popover.Content>
+                  </Popover.Positioner>
+                </Portal>
+              </Popover.Root>
+            ) : (
+              <Tooltip content="连接 InkCard 蓝牙设备">
+                <Button
+                  size="xs"
+                  h="7"
+                  rounded="md"
+                  fontFamily="mono"
+                  variant={bleConnecting ? "subtle" : "outline"}
+                  colorPalette={blePalette}
+                  loading={bleConnecting}
+                  loadingText="连接中"
+                  onClick={() => void ble.toggleConnect()}
+                  px="2.5"
+                >
+                  <Box boxSize="2" rounded="full" flexShrink={0} bg={bleConnecting ? "orange.500" : "brand.solid"} />
+                  <Text>连接蓝牙</Text>
+                </Button>
+              </Tooltip>
+            ))}
+        </HStack>
+      </Flex>
+    </Box>
+  );
+}
