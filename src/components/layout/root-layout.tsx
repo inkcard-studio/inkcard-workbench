@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { BottomNav } from "~/components/layout/bottom-nav";
 import { Topbar } from "~/components/layout/topbar";
-import { PwaUpdatePrompt } from "~/components/pwa-update-prompt";
+import { WebUpdateNotice } from "~/components/web-update-notice";
 import { ZED_DIVIDER_SLASH_STYLES } from "~/theme";
 
 function isIosStandalonePwa(): boolean {
@@ -97,7 +97,7 @@ export function RootLayout() {
         </Container>
       </Flex>
       <BottomNav />
-      <PwaUpdatePrompt />
+      <WebUpdateNotice />
     </Flex>
   );
 }
