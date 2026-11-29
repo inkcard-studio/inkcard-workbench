@@ -38,6 +38,8 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] }),
     webUpdateNotice({
       hiddenDefaultNotification: true,
+      checkInterval: 3 * 60 * 1000,
+      checkOnWindowFocus: true,
     }),
     VitePWA({
       registerType: "autoUpdate",

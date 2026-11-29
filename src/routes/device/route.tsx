@@ -20,6 +20,7 @@ import { SocialLinks } from "~/components/social-links";
 import { toaster } from "~/components/ui/toaster";
 import { formatDeviceWithRaw } from "~/features/app-state/device-aliases";
 import { useApp } from "~/features/app-state/use-app";
+import { checkForWebUpdate, reloadWithFreshSw } from "~/infra/pwa/update";
 
 const SHOW_DEV_ACTIONS = import.meta.env.DEV;
 
@@ -46,10 +47,12 @@ export function DevicePage() {
     battery,
     firmwareVersion,
     bleLog,
+    uploading,
   } = useApp();
   const canSendBle = bleConnected && !isVirtualDevice;
 
   const [copiedLog, setCopiedLog] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [aliasDialogTarget, setAliasDialogTarget] = useState<string | null>(null);
 
   const savedAliases = Object.entries(state.deviceAliases);
@@ -65,6 +68,62 @@ export function DevicePage() {
     } catch (err) {
       console.warn("Non-fatal error:", err);
       toaster.create({ title: "复制失败，请检查剪贴板权限", type: "error", duration: 2500, closable: true });
+    }
+  }
+
+  async function handleCheckUpdate() {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const result = await checkForWebUpdate();
+      if (result === "updated") {
+        toaster.create({
+          id: "inkcard-web-update-notice",
+          type: "info",
+          title: "发现新版本",
+          description: "已检测到最新构建，点击立即刷新并启用新版本",
+          duration: Infinity,
+          closable: true,
+          action: {
+            label: "立即刷新",
+            onClick: () => {
+              if (uploading) {
+                toaster.create({
+                  title: "蓝牙传输中，请等待刷图完成后再刷新",
+                  type: "warning",
+                  duration: 2800,
+                  closable: true,
+                });
+                return;
+              }
+              void reloadWithFreshSw();
+            },
+          },
+        });
+      } else if (result === "dev") {
+        toaster.create({
+          title: `当前为本地开发模式（v${__APP_VERSION__}）`,
+          type: "info",
+          duration: 2400,
+          closable: true,
+        });
+      } else if (result === "latest") {
+        toaster.create({
+          title: `当前已是最新版本（v${__APP_VERSION__}）`,
+          type: "success",
+          duration: 2400,
+          closable: true,
+        });
+      } else {
+        toaster.create({
+          title: "检查更新失败，请检查网络连接后重试",
+          type: "error",
+          duration: 3000,
+          closable: true,
+        });
+      }
+    } finally {
+      setCheckingUpdate(false);
     }
   }
 
@@ -374,13 +433,30 @@ export function DevicePage() {
       <Card.Root bg="bg.surface" borderColor="border.card" rounded="lg" h="full" gridColumn={{ lg: "1 / -1" }}>
         <Card.Body p="4" gap="3" justifyContent="space-between">
           <Stack gap="2.5">
-            <HStack justify="space-between" gap="2">
-              <Heading as="h2" fontFamily="serif" size="sm" fontWeight="semibold">
-                关于 InkCard
-              </Heading>
-              <Badge size="xs" variant="outline" fontFamily="mono" rounded="sm">
-                v{__APP_VERSION__}
-              </Badge>
+            <HStack justify="space-between" gap="2" flexWrap="wrap">
+              <HStack gap="2">
+                <Heading as="h2" fontFamily="serif" size="sm" fontWeight="semibold">
+                  关于 InkCard
+                </Heading>
+                <Badge size="xs" variant="outline" fontFamily="mono" rounded="sm">
+                  v{__APP_VERSION__}
+                </Badge>
+              </HStack>
+              <Button
+                size="xs"
+                h="7"
+                rounded="md"
+                fontFamily="mono"
+                variant="outline"
+                loading={checkingUpdate}
+                loadingText="检查中"
+                onClick={() => void handleCheckUpdate()}
+              >
+                <Icon boxSize="12px">
+                  <LuRefreshCw />
+                </Icon>
+                检查更新
+              </Button>
             </HStack>
             <Text fontSize="xs" lineHeight="relaxed" color="fg.muted">
               InkCard 是面向多硬件黑白红三色墨水屏价签（2.13&quot; / 2.9&quot;）的离线卡片助手，内置 14

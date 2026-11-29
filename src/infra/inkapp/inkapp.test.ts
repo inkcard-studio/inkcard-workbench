@@ -7,7 +7,12 @@ import {
   extractPlateTailDigit,
   rotateLimitRules,
 } from "~/features/inkapps/plate-limit-app";
-import { DEFAULT_TIMETABLE_SLOTS, buildTimetableApp } from "~/features/inkapps/timetable-app";
+import {
+  DEFAULT_TIMETABLE_SLOTS,
+  SCHOOL_TIMETABLE_SLOTS,
+  buildTimetableApp,
+  resolveTwoDisplayDays,
+} from "~/features/inkapps/timetable-app";
 import { SCREEN_PROFILES } from "~/types";
 import { validateInkAppBundle } from "./helpers";
 import {
@@ -208,6 +213,21 @@ describe("InkApp bundler + simulator (Auto Calendar)", () => {
     expect(r3.err).toBe(0);
     expect(r3.refreshRequested).toBe(true);
     expect(r3.persist[0]).toBe(20261130);
+
+    // Empty-weekend skip logic (SCHOOL_TIMETABLE_SLOTS has empty Sat & Sun)
+    expect(resolveTwoDisplayDays(5, SCHOOL_TIMETABLE_SLOTS)).toEqual([5, 1]); // Fri -> Fri + Mon
+    expect(resolveTwoDisplayDays(6, SCHOOL_TIMETABLE_SLOTS)).toEqual([1, 2]); // Sat -> Mon + Tue
+    expect(resolveTwoDisplayDays(0, SCHOOL_TIMETABLE_SLOTS)).toEqual([1, 2]); // Sun -> Mon + Tue
+
+    // Week-grid vertical mode packs & runs cleanly
+    const weekPacked = buildTimetableApp({
+      theme: "red",
+      slots: SCHOOL_TIMETABLE_SLOTS,
+      layoutMode: "week",
+      screen: profile,
+    });
+    expect(validateInkAppBundle(weekPacked.bundle).ok).toBe(true);
+    expect(weekPacked.assetCount).toBe(7);
   });
 
   it("handles leap year, year rollover, and strict black theme with zero red ink", () => {

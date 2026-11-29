@@ -45,7 +45,13 @@ import {
   WEEKDAY_SHORT,
   buildTimetableApp,
 } from "~/features/inkapps/timetable-app";
-import type { TimetableCell, TimetableSlot, WeekCells } from "~/features/inkapps/timetable-app";
+import type {
+  TimetableCell,
+  TimetableLayoutMode,
+  TimetableSlot,
+  WeekCells,
+  WeekendBehavior,
+} from "~/features/inkapps/timetable-app";
 import { useInkAppDeploy } from "~/features/inkapps/use-inkapp-deploy";
 import { areBitmapFontsReady, preloadBitmapFonts } from "~/infra/canvas/bitmap-font";
 import {
@@ -150,6 +156,8 @@ export function TimetableAppPage() {
   const deploy = useInkAppDeploy();
 
   const [rows, setRows] = useState<EditableSlotRow[]>(() => loadSavedSlots());
+  const [layoutMode, setLayoutMode] = useState<TimetableLayoutMode>("two_day");
+  const [weekendBehavior, setWeekendBehavior] = useState<WeekendBehavior>("next_week");
   const [savedList, setSavedList] = useState<SavedTimetable[]>(() => loadSavedList());
   const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
@@ -200,10 +208,12 @@ export function TimetableAppPage() {
       buildTimetableApp({
         theme: "red",
         slots,
+        layoutMode,
+        weekendBehavior,
         screen: activeScreen,
         bitmapFontsReady: fontsReady,
       }),
-    [slots, activeScreen, fontsReady],
+    [slots, layoutMode, weekendBehavior, activeScreen, fontsReady],
   );
 
   const simResult = useMemo(() => {
@@ -361,7 +371,7 @@ export function TimetableAppPage() {
                     <LuBookOpen />
                   </Icon>
                   <Heading as="h2" fontFamily="serif" size="sm" fontWeight="semibold">
-                    墨水屏预览（今明两天表格）
+                    {layoutMode === "two_day" ? "墨水屏预览（今明两天横排）" : "墨水屏预览（整周竖排课表）"}
                   </Heading>
                 </HStack>
                 <HStack gap="1.5">
@@ -415,28 +425,105 @@ export function TimetableAppPage() {
 
             {/* Right: Display Settings & Deploy */}
             <Stack gap="3.5">
-              {!bleConnected && (
+              <SimpleGrid columns={!bleConnected ? { base: 1, sm: 2 } : 1} gap="2.5">
                 <Stack gap="1">
                   <Text fontSize="xs" color="fg.muted">
-                    预览屏幕规格
+                    墨水屏显示模式
                   </Text>
                   <HStack gap="1.5">
-                    {(["213", "290"] as const).map((id) => (
-                      <Button
-                        key={id}
-                        flex="1"
-                        size="xs"
-                        h="8"
-                        rounded="md"
-                        fontFamily="mono"
-                        variant={manualScreenId === id ? "solid" : "outline"}
-                        colorPalette={manualScreenId === id ? "red" : "gray"}
-                        onClick={() => setManualScreenId(id)}
-                      >
-                        {SCREEN_PROFILES[id].shortLabel}
-                      </Button>
-                    ))}
+                    <Button
+                      flex="1"
+                      size="xs"
+                      h="8"
+                      rounded="md"
+                      fontFamily="mono"
+                      variant={layoutMode === "two_day" ? "solid" : "outline"}
+                      colorPalette={layoutMode === "two_day" ? "red" : "gray"}
+                      onClick={() => setLayoutMode("two_day")}
+                    >
+                      今明两天（横排）
+                    </Button>
+                    <Button
+                      flex="1"
+                      size="xs"
+                      h="8"
+                      rounded="md"
+                      fontFamily="mono"
+                      variant={layoutMode === "week" ? "solid" : "outline"}
+                      colorPalette={layoutMode === "week" ? "red" : "gray"}
+                      onClick={() => setLayoutMode("week")}
+                    >
+                      整周课表（竖排）
+                    </Button>
                   </HStack>
+                </Stack>
+
+                {!bleConnected && (
+                  <Stack gap="1">
+                    <Text fontSize="xs" color="fg.muted">
+                      预览屏幕规格
+                    </Text>
+                    <HStack gap="1.5">
+                      {(["213", "290"] as const).map((id) => (
+                        <Button
+                          key={id}
+                          flex="1"
+                          size="xs"
+                          h="8"
+                          rounded="md"
+                          fontFamily="mono"
+                          variant={manualScreenId === id ? "solid" : "outline"}
+                          colorPalette={manualScreenId === id ? "red" : "gray"}
+                          onClick={() => setManualScreenId(id)}
+                        >
+                          {SCREEN_PROFILES[id].shortLabel}
+                        </Button>
+                      ))}
+                    </HStack>
+                  </Stack>
+                )}
+              </SimpleGrid>
+
+              {layoutMode === "two_day" && (
+                <Stack gap="1">
+                  <Text fontSize="xs" color="fg.muted">
+                    周六 / 周日无课时
+                  </Text>
+                  <SimpleGrid columns={3} gap="1.5">
+                    <Button
+                      size="xs"
+                      h="7"
+                      rounded="md"
+                      fontFamily="mono"
+                      variant={weekendBehavior === "next_week" ? "solid" : "outline"}
+                      colorPalette={weekendBehavior === "next_week" ? "red" : "gray"}
+                      onClick={() => setWeekendBehavior("next_week")}
+                    >
+                      预告下周
+                    </Button>
+                    <Button
+                      size="xs"
+                      h="7"
+                      rounded="md"
+                      fontFamily="mono"
+                      variant={weekendBehavior === "week_overview" ? "solid" : "outline"}
+                      colorPalette={weekendBehavior === "week_overview" ? "red" : "gray"}
+                      onClick={() => setWeekendBehavior("week_overview")}
+                    >
+                      整周全览
+                    </Button>
+                    <Button
+                      size="xs"
+                      h="7"
+                      rounded="md"
+                      fontFamily="mono"
+                      variant={weekendBehavior === "normal" ? "solid" : "outline"}
+                      colorPalette={weekendBehavior === "normal" ? "red" : "gray"}
+                      onClick={() => setWeekendBehavior("normal")}
+                    >
+                      显示无课
+                    </Button>
+                  </SimpleGrid>
                 </Stack>
               )}
 

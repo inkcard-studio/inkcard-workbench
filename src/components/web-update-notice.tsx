@@ -1,13 +1,9 @@
 import { useEffect, useRef } from "react";
 import { toaster } from "~/components/ui/toaster";
 import { useApp } from "~/features/app-state/use-app";
+import { dismissWebUpdateNotice, reloadWithFreshSw } from "~/infra/pwa/update";
 
 const UPDATE_TOAST_ID = "inkcard-web-update-notice";
-
-function dismissPluginUpdate(): void {
-  const api = Reflect.get(window, "pluginWebUpdateNotice_") as { dismissUpdate?: () => void } | undefined;
-  api?.dismissUpdate?.();
-}
 
 /**
  * Bridges `@plugin-web-update-notification/vite` (`hiddenDefaultNotification: true`)
@@ -43,12 +39,12 @@ export function WebUpdateNotice() {
               });
               return;
             }
-            window.location.reload();
+            void reloadWithFreshSw();
           },
         },
         onStatusChange: (details) => {
           if (details.status === "dismissing") {
-            dismissPluginUpdate();
+            dismissWebUpdateNotice();
           }
         },
       });
