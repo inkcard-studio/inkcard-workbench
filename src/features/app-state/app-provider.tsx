@@ -144,6 +144,9 @@ export function AppProvider(props: AppProviderProps) {
         if (!next) return;
         setState((prev) => (prev.screenSize === next ? prev : { ...prev, screenSize: next }));
       },
+      onDeviceConfigChange(cfg) {
+        setState((prev) => (prev.flip180 === cfg.flip180 ? prev : { ...prev, flip180: cfg.flip180 }));
+      },
     }),
   );
 
@@ -276,6 +279,16 @@ export function AppProvider(props: AppProviderProps) {
 
     const setFlip180 = (val: boolean) => {
       setState((prev) => ({ ...prev, flip180: val }));
+      if (ble.isConnected() && !isVirtualDevice) {
+        void ble
+          .saveDeviceConfig(val)
+          .then(() => {
+            showToast(val ? "已保存 180° 翻转到设备 Flash" : "已保存正向显示到设备 Flash", "ok");
+          })
+          .catch((err: unknown) => {
+            console.warn("Non-fatal device config save error:", err);
+          });
+      }
     };
 
     const getDeviceAlias = (rawName: string): string => lookupDeviceAlias(state.deviceAliases, rawName);

@@ -35,6 +35,7 @@ import { getCardById } from "~/features/cards";
 
 const NAV_TABS = [
   { to: "/", label: "卡片", icon: LuLayoutGrid, match: (p: string) => p === "/" || p.startsWith("/cards/") },
+  { to: "/apps", label: "应用", icon: LuCpu, match: (p: string) => p === "/apps" || p.startsWith("/apps/") },
   { to: "/tools", label: "硬件工具", icon: LuWrench, match: (p: string) => p === "/tools" || p.startsWith("/tools/") },
   { to: "/device", label: "设备", icon: LuSmartphone, match: (p: string) => p === "/device" },
 ] as const;
@@ -60,12 +61,15 @@ export function Topbar() {
   const [devicePopoverOpen, setDevicePopoverOpen] = useState(false);
   const [aliasDialogOpen, setAliasDialogOpen] = useState(false);
 
-  const isTopLevel = pathname === "/" || pathname === "/tools" || pathname === "/device";
+  const isTopLevel = pathname === "/" || pathname === "/apps" || pathname === "/tools" || pathname === "/device";
+  const isAppSubRoute = pathname.startsWith("/apps/");
   const isToolSubRoute = pathname.startsWith("/tools/");
   const isToolsSection = pathname === "/tools" || isToolSubRoute;
 
   let pageTitle = "";
-  if (pathname === "/tools/ota") {
+  if (pathname === "/apps/calendar") {
+    pageTitle = "自动翻页日历";
+  } else if (pathname === "/tools/ota") {
     pageTitle = "Telink BLE OTA 升级";
   } else if (pathname === "/tools/sws") {
     pageTitle = "SWS 串口单线烧录器";
@@ -176,7 +180,7 @@ export function Topbar() {
                 h="7"
                 w="7"
                 variant="ghost"
-                onClick={() => navigate(isToolSubRoute ? "/tools" : "/")}
+                onClick={() => navigate(isToolSubRoute ? "/tools" : isAppSubRoute ? "/apps" : "/")}
               >
                 <Icon boxSize="17px">
                   <LuChevronLeft />

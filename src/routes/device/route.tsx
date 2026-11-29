@@ -248,14 +248,31 @@ export function DevicePage() {
             </SimpleGrid>
           </Stack>
 
-          <HStack justify="space-between" rounded="md" borderWidth="1px" borderColor="border.card" bg="bg.inset" p="3">
-            <Text fontSize="xs" fontWeight="medium">
-              画面 180° 上下翻转（适应支架方向）
-            </Text>
+          <HStack
+            justify="space-between"
+            gap="3"
+            rounded="md"
+            borderWidth="1px"
+            borderColor="border.card"
+            bg="bg.inset"
+            p="3"
+            opacity={canSendBle ? 1 : 0.7}
+          >
+            <Stack gap="0.5" minW="0">
+              <Text fontSize="xs" fontWeight="medium">
+                画面 180° 上下翻转（适应支架方向）
+              </Text>
+              {!canSendBle && (
+                <Text fontSize="11px" color="fg.subtle">
+                  {isVirtualDevice ? "虚拟测试设备不支持修改设备级翻转设置" : "连接真实设备后可调整（直接保存至设备）"}
+                </Text>
+              )}
+            </Stack>
             <Switch.Root
               size="sm"
               colorPalette="red"
-              checked={state.flip180}
+              disabled={!canSendBle}
+              checked={canSendBle ? state.flip180 : false}
               onCheckedChange={(e) => setFlip180(e.checked)}
             >
               <Switch.HiddenInput />

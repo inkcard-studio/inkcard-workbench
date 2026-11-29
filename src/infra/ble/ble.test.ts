@@ -241,18 +241,21 @@ describe("createBleController (InkCard 0xFE01)", () => {
     expect(toasts.at(-1)?.[0]).toContain("电量偏低");
 
     // Push 200-byte repeating payload -> RLE compresses 200B down to 4 bytes (mode=1)
+    // Note: writes[1] is auto GET_CFG (0x0E) sent right after INFO
     await ble.pushBitplanesHex("AA".repeat(200));
-    expect(mockChar.writes[1].startsWith("0101")).toBe(true);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(mockChar.writes[1]).toBe("0E");
+    expect(mockChar.writes[2].startsWith("0101")).toBe(true);
     expect(encodeInkRle(new Uint8Array(200).fill(0xaa)).length).toBe(4);
 
     mockChar.emitNotify("8100A0920901");
     await vi.advanceTimersByTimeAsync(10);
-    expect(mockChar.writes[2].startsWith("020000")).toBe(true);
-    expect(mockChar.writes[2].length / 2).toBe(3 + 4);
+    expect(mockChar.writes[3].startsWith("020000")).toBe(true);
+    expect(mockChar.writes[3].length / 2).toBe(3 + 4);
 
     mockChar.emitNotify("82000000");
     await vi.advanceTimersByTimeAsync(10);
-    expect(mockChar.writes[3]).toBe("03");
+    expect(mockChar.writes[4]).toBe("03");
 
     mockChar.emitNotify("8300");
     mockChar.emitNotify("8400920901");

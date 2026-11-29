@@ -1,9 +1,10 @@
 import { Box, Flex, Icon, SimpleGrid, Text } from "@chakra-ui/react";
-import { LuLayoutGrid, LuSmartphone, LuWrench } from "react-icons/lu";
+import { LuCpu, LuLayoutGrid, LuSmartphone, LuWrench } from "react-icons/lu";
 import { useLocation, useNavigate } from "react-router";
 
 const MOBILE_TABS = [
   { to: "/", label: "卡片", icon: LuLayoutGrid },
+  { to: "/apps", label: "应用", icon: LuCpu },
   { to: "/tools", label: "硬件工具", icon: LuWrench },
   { to: "/device", label: "设备", icon: LuSmartphone },
 ] as const;
@@ -12,7 +13,7 @@ export function BottomNav() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
 
-  const visible = pathname === "/" || pathname === "/tools" || pathname === "/device";
+  const visible = pathname === "/" || pathname === "/apps" || pathname === "/tools" || pathname === "/device";
   if (!visible) return null;
 
   return (
@@ -21,16 +22,16 @@ export function BottomNav() {
       aria-label="主导航"
       className="bottom-nav-safe"
       display={{ base: "block", md: "none" }}
-      position="fixed"
-      insetX="0"
+      position="sticky"
       bottom="0"
+      w="full"
       zIndex={40}
       borderTopWidth="1px"
       borderColor="border.card"
       bg="bg.surface/95"
       backdropFilter="blur(12px)"
     >
-      <SimpleGrid columns={3} h="14" maxW="540px" mx="auto" px="2">
+      <SimpleGrid columns={4} h="14" maxW="540px" mx="auto" px="2">
         {MOBILE_TABS.map((tab) => {
           const active = pathname === tab.to;
           const TabIcon = tab.icon;

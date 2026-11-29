@@ -19,7 +19,6 @@ function isIosStandalonePwa(): boolean {
 export function RootLayout() {
   const { pathname } = useLocation();
   const [showIosPwaTip, setShowIosPwaTip] = useState(() => isIosStandalonePwa());
-  const hasBottomNav = pathname === "/" || pathname === "/tools" || pathname === "/device";
 
   useEffect(() => {
     if (pathname) {
@@ -75,7 +74,7 @@ export function RootLayout() {
           borderColor="border.card"
           px={{ base: "3", sm: "5", lg: "8" }}
           pt={{ base: "3.5", md: "6" }}
-          pb={{ base: hasBottomNav ? "24" : "8", md: "10" }}
+          pb={{ base: "6", md: "10" }}
           gap="4"
         >
           {showIosPwaTip && (

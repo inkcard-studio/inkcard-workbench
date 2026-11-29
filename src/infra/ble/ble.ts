@@ -52,6 +52,25 @@ export interface BatteryInfo {
   low: boolean;
 }
 
+export interface InkAppSlotInfo {
+  state: number; // 0=EMPTY, 1=READY, 2=RUNNING, 3=DISABLED, 4=UPLOADING
+  enabled: boolean;
+  appVer: number;
+  totalLen: number;
+  crc32: number;
+  slotKb: number;
+}
+
+export interface DeviceTimeInfo {
+  synced: boolean;
+  unixTs: number;
+  tzOffsetMin: number;
+}
+
+export interface DeviceConfigInfo {
+  flip180: boolean;
+}
+
 /**
  * Encode raw bitplane bytes using InkCard unsigned PackBits RLE:
  *   0x00..0x7F: literal run of (h + 1) bytes (1..128)
@@ -128,6 +147,7 @@ export interface BleHooks {
   onBatteryChange?: (info: BatteryInfo | null) => void;
   onFirmwareVersionChange?: (version: string | null) => void;
   onScreenSizeChange?: (width: number, height: number) => void;
+  onDeviceConfigChange?: (cfg: DeviceConfigInfo) => void;
 }
 
 export interface BleController {
@@ -136,6 +156,14 @@ export interface BleController {
   readDeviceInfo(): void;
   triggerLowBatteryScreen(): void;
   isConnected(): boolean;
+  syncTime(unixTs?: number, tzOffsetMin?: number): Promise<DeviceTimeInfo>;
+  readDeviceTime(): Promise<DeviceTimeInfo>;
+  readAppInfo(): Promise<InkAppSlotInfo>;
+  uploadAppBundle(bundle: Uint8Array, onProgress?: (pct: number, text: string) => void): Promise<void>;
+  controlApp(action: "disable" | "enable" | "clear"): Promise<void>;
+  runInstalledApp(): Promise<{ vmErr: number; refreshRequested: boolean }>;
+  readDeviceConfig(): Promise<DeviceConfigInfo>;
+  saveDeviceConfig(flip180: boolean): Promise<DeviceConfigInfo>;
 }
 
 export function createBleController(hooks: BleHooks = {}): BleController {
@@ -148,6 +176,7 @@ export function createBleController(hooks: BleHooks = {}): BleController {
   const emitBattery = hooks.onBatteryChange ?? (() => {});
   const emitFirmwareVersion = hooks.onFirmwareVersionChange ?? (() => {});
   const emitScreenSize = hooks.onScreenSizeChange ?? (() => {});
+  const emitDeviceConfig = hooks.onDeviceConfigChange ?? (() => {});
 
   let bleDevice: BleDevice | null = null;
   let bleChar: BleGattCharacteristic | null = null;
@@ -167,6 +196,41 @@ export function createBleController(hooks: BleHooks = {}): BleController {
   let handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   let transferTimer: ReturnType<typeof setTimeout> | null = null;
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  const notifyWaiters = new Map<
+    number,
+    {
+      resolve: (bytes: Uint8Array) => void;
+      reject: (err: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+
+  function rejectAllWaiters(reason: string): void {
+    for (const [opKey, w] of notifyWaiters.entries()) {
+      clearTimeout(w.timer);
+      notifyWaiters.delete(opKey);
+      w.reject(new Error(reason));
+    }
+  }
+
+  function waitNotify(expectedOp: number, timeoutMs: number): Promise<Uint8Array> {
+    const prev = notifyWaiters.get(expectedOp);
+    if (prev) {
+      clearTimeout(prev.timer);
+      notifyWaiters.delete(expectedOp);
+      prev.reject(new Error("同类请求被新操作取代"));
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const cur = notifyWaiters.get(expectedOp);
+        if (cur) {
+          notifyWaiters.delete(expectedOp);
+          reject(new Error(`等待设备响应 0x${expectedOp.toString(16)} 超时（请确认固件已升级支持 InkApp）`));
+        }
+      }, timeoutMs);
+      notifyWaiters.set(expectedOp, { resolve, reject, timer });
+    });
+  }
 
   function clearTimers(): void {
     if (handshakeTimer !== null) {
@@ -323,7 +387,19 @@ export function createBleController(hooks: BleHooks = {}): BleController {
   function handleInkCardNotify(bytes: Uint8Array): void {
     if (bytes.length < 2) return;
     const op = bytes[0];
-    emitLog("INK< " + bytesToHex(bytes.subarray(0, Math.min(bytes.length, 12))));
+    emitLog("INK< " + bytesToHex(bytes.subarray(0, Math.min(bytes.length, 16))));
+
+    if (op === 0x8d && bytes.length >= 4 && bytes[1] === 0) {
+      emitDeviceConfig({ flip180: bytes[3] !== 0 });
+    }
+
+    const waiter = notifyWaiters.get(op);
+    if (waiter) {
+      notifyWaiters.delete(op);
+      clearTimeout(waiter.timer);
+      waiter.resolve(new Uint8Array(bytes));
+      return;
+    }
 
     if (op === 0x81) {
       /* START ACK: [0x81, status, chunk, vbat_lo, vbat_hi, low_bat] */
@@ -440,6 +516,9 @@ export function createBleController(hooks: BleHooks = {}): BleController {
         emitFirmwareVersion(fwVersion);
         if (w > 0 && h > 0) emitScreenSize(w, h);
         reportBattery(mv, lowBat, true);
+        if (bleChar && !uploading) {
+          void sendRaw(new Uint8Array([0x0e]));
+        }
       }
     }
   }
@@ -454,6 +533,7 @@ export function createBleController(hooks: BleHooks = {}): BleController {
 
   function handleDisconnected(): void {
     clearTimers();
+    rejectAllWaiters("蓝牙已断开");
     gattChain = Promise.resolve();
     if (bleChar) {
       bleChar.removeEventListener("characteristicvaluechanged", handleBleNotify);
@@ -583,11 +663,186 @@ export function createBleController(hooks: BleHooks = {}): BleController {
     void sendRaw(new Uint8Array([0x05]));
   }
 
+  async function syncTime(
+    unixTs = Math.floor(Date.now() / 1000),
+    tzOffsetMin = -new Date().getTimezoneOffset(),
+  ): Promise<DeviceTimeInfo> {
+    if (!bleChar) throw new Error("请先连接蓝牙设备");
+    const pkt = new Uint8Array(7);
+    const dv = new DataView(pkt.buffer);
+    pkt[0] = 0x06;
+    dv.setUint32(1, unixTs >>> 0, true);
+    dv.setInt16(5, tzOffsetMin, true);
+    emitLog(`INK> SET_TIME ts=${unixTs} tz=${tzOffsetMin}m`);
+    const p = waitNotify(0x86, 4000);
+    await sendRaw(pkt);
+    const rsp = await p;
+    if (rsp[1] !== 0) throw new Error(`校时失败 (status=${rsp[1]})`);
+    const rdv = new DataView(rsp.buffer, rsp.byteOffset, rsp.byteLength);
+    return {
+      synced: true,
+      unixTs: rdv.getUint32(2, true),
+      tzOffsetMin: rdv.getInt16(6, true),
+    };
+  }
+
+  async function readDeviceTime(): Promise<DeviceTimeInfo> {
+    if (!bleChar) throw new Error("请先连接蓝牙设备");
+    emitLog("INK> GET_TIME");
+    const p = waitNotify(0x86, 4000);
+    await sendRaw(new Uint8Array([0x07]));
+    const rsp = await p;
+    const rdv = new DataView(rsp.buffer, rsp.byteOffset, rsp.byteLength);
+    return {
+      synced: rsp[1] === 0,
+      unixTs: rdv.getUint32(2, true),
+      tzOffsetMin: rdv.getInt16(6, true),
+    };
+  }
+
+  async function readAppInfo(): Promise<InkAppSlotInfo> {
+    if (!bleChar) throw new Error("请先连接蓝牙设备");
+    emitLog("INK> APP_INFO");
+    const p = waitNotify(0x87, 4000);
+    await sendRaw(new Uint8Array([0x08]));
+    const rsp = await p;
+    if (rsp.length < 14) throw new Error("APP_INFO 响应长度异常");
+    const rdv = new DataView(rsp.buffer, rsp.byteOffset, rsp.byteLength);
+    return {
+      state: rsp[1],
+      enabled: rsp[2] !== 0,
+      appVer: rdv.getUint16(3, true),
+      totalLen: rdv.getUint32(5, true),
+      crc32: rdv.getUint32(9, true),
+      slotKb: rsp[13],
+    };
+  }
+
+  async function uploadAppBundle(
+    bundle: Uint8Array,
+    onProgress?: (pct: number, text: string) => void,
+  ): Promise<void> {
+    if (!bleChar) throw new Error("请先连接蓝牙设备");
+    if (uploading || connecting) throw new Error("设备正忙，请稍后再试");
+
+    setUploading(true);
+    try {
+      const totalLen = bundle.length;
+      const totalCrc = crc32(bundle);
+      onProgress?.(5, "正在擦除应用槽 Flash...");
+      emitLog(`INK> APP_START len=${totalLen} crc=0x${totalCrc.toString(16).padStart(8, "0")}`);
+
+      const startPkt = new Uint8Array(9);
+      const sdv = new DataView(startPkt.buffer);
+      startPkt[0] = 0x09;
+      sdv.setUint32(1, totalLen >>> 0, true);
+      sdv.setUint32(5, totalCrc >>> 0, true);
+
+      const startRspP = waitNotify(0x88, 12000);
+      await sendRaw(startPkt);
+      const startRsp = await startRspP;
+      if (startRsp[1] !== 0) {
+        throw new Error(`启动应用上传失败 (status=${startRsp[1]})`);
+      }
+      const chunkSize = Math.max(20, Math.min(160, startRsp[2] || INKCARD_CHUNK_SIZE));
+      const totalChunks = Math.ceil(totalLen / chunkSize);
+
+      for (let seq = 0; seq < totalChunks; seq++) {
+        const off = seq * chunkSize;
+        const slice = bundle.subarray(off, Math.min(totalLen, off + chunkSize));
+        const pkt = new Uint8Array(3 + slice.length);
+        pkt[0] = 0x0a;
+        pkt[1] = seq & 0xff;
+        pkt[2] = (seq >> 8) & 0xff;
+        pkt.set(slice, 3);
+
+        const ackP = waitNotify(0x89, 5000);
+        await sendRaw(pkt);
+        const ack = await ackP;
+        if (ack[1] !== 0) {
+          throw new Error(`写入分包 #${seq} 失败`);
+        }
+        const pct = 10 + Math.round(((seq + 1) / totalChunks) * 80);
+        onProgress?.(pct, `写入应用数据 ${seq + 1}/${totalChunks}...`);
+      }
+
+      onProgress?.(94, "校验 Flash CRC32...");
+      emitLog("INK> APP_COMMIT");
+      const commitP = waitNotify(0x8a, 8000);
+      await sendRaw(new Uint8Array([0x0b]));
+      const commitRsp = await commitP;
+      if (commitRsp[1] !== 0) {
+        const reason = commitRsp[1] === 1 ? "CRC 校验失败" : commitRsp[1] === 3 ? "应用头格式错误" : `状态错误 (${commitRsp[1]})`;
+        throw new Error(`应用提交失败: ${reason}`);
+      }
+      onProgress?.(100, "应用已写入应用槽");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function controlApp(action: "disable" | "enable" | "clear"): Promise<void> {
+    if (!bleChar) throw new Error("请先连接蓝牙设备");
+    const code = action === "disable" ? 0 : action === "enable" ? 1 : 2;
+    emitLog(`INK> APP_CTRL action=${action}`);
+    const p = waitNotify(0x8b, 6000);
+    await sendRaw(new Uint8Array([0x0c, code]));
+    const rsp = await p;
+    if (rsp[1] !== 0) {
+      const msg = rsp[1] === 2 ? "当前未安装离线应用" : `应用控制失败 (status=${rsp[1]})`;
+      throw new Error(msg);
+    }
+  }
+
+  async function runInstalledApp(): Promise<{ vmErr: number; refreshRequested: boolean }> {
+    if (!bleChar) throw new Error("请先连接蓝牙设备");
+    emitLog("INK> APP_RUN");
+    const p = waitNotify(0x8c, 8000);
+    await sendRaw(new Uint8Array([0x0d]));
+    const rsp = await p;
+    if (rsp[1] === 1) throw new Error("设备正忙，请稍后再试");
+    if (rsp[1] === 2) throw new Error("当前未安装或未启用离线应用");
+    const vmErr = rsp[2] ?? 0;
+    const refreshRequested = (rsp[3] ?? 0) !== 0;
+    if (rsp[1] !== 0 || vmErr !== 0) {
+      throw new Error(`VM 执行异常 (err=${vmErr})`);
+    }
+    return { vmErr, refreshRequested };
+  }
+
+  async function readDeviceConfig(): Promise<DeviceConfigInfo> {
+    if (!bleChar) throw new Error("请先连接蓝牙设备");
+    emitLog("INK> GET_CFG (0x0E)");
+    const p = waitNotify(0x8d, 4000);
+    await sendRaw(new Uint8Array([0x0e]));
+    const rsp = await p;
+    if (rsp[1] !== 0) throw new Error(`读取设备配置失败 (status=${rsp[1]})`);
+    return { flip180: (rsp[3] ?? 0) !== 0 };
+  }
+
+  async function saveDeviceConfig(flip180: boolean): Promise<DeviceConfigInfo> {
+    if (!bleChar) throw new Error("请先连接蓝牙设备");
+    emitLog(`INK> SET_CFG flip180=${flip180 ? 1 : 0}`);
+    const p = waitNotify(0x8d, 5000);
+    await sendRaw(new Uint8Array([0x0f, flip180 ? 1 : 0]));
+    const rsp = await p;
+    if (rsp[1] !== 0) throw new Error(`保存设备配置失败 (status=${rsp[1]})`);
+    return { flip180: (rsp[3] ?? 0) !== 0 };
+  }
+
   return {
     toggleConnect,
     pushBitplanesHex,
     readDeviceInfo,
     triggerLowBatteryScreen,
     isConnected: () => Boolean(bleChar),
+    syncTime,
+    readDeviceTime,
+    readAppInfo,
+    uploadAppBundle,
+    controlApp,
+    runInstalledApp,
+    readDeviceConfig,
+    saveDeviceConfig,
   };
 }
