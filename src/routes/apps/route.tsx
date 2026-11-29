@@ -16,6 +16,7 @@ import { useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import {
   LuArrowUpRight,
+  LuBookOpen,
   LuCalendar,
   LuClock,
   LuCpu,
@@ -39,8 +40,16 @@ const APP_CATALOG = [
     to: "/apps/calendar",
     icon: LuCalendar,
     title: "自动翻页日历",
-    desc: "每日零点由芯片内部时钟自动唤醒重绘当月网格与今日高亮，脱离手机长期独立运行。",
+    desc: "每日零点由芯片内部时钟自动唤醒重绘当月网格与今日高亮，支持竖屏/横屏。",
     tag: '2.13" · 2.9"',
+  },
+  {
+    id: "timetable",
+    to: "/apps/timetable",
+    icon: LuBookOpen,
+    title: "每日课程表（今明两天）",
+    desc: "横屏双栏同屏展示今日课程与明日预告，每日零点自动切换并更新日期。",
+    tag: '横屏 · 2.13" / 2.9"',
   },
 ] as const;
 

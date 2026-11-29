@@ -3,6 +3,7 @@ import { SCREEN_PROFILES } from "~/types";
 import { buildAutoCalendarApp } from "./calendar-app";
 import { INKAPP_FLAG_LANDSCAPE, INKAPP_FORMAT_VER, INKAPP_HEADER_SIZE, INKAPP_MAGIC, calcCrc32 } from "./isa";
 import { runInkVmSimulator, simUnixToDate } from "./simulator";
+import { DEFAULT_TIMETABLE_SLOTS, buildTimetableApp } from "./timetable-app";
 
 describe("InkApp bundler + simulator (Auto Calendar)", () => {
   it("packs a valid INKA header and CRC32 for both 2.13 and 2.9 screens", () => {
@@ -135,5 +136,59 @@ describe("InkApp bundler + simulator (Auto Calendar)", () => {
     expect(r.fb.landscape).toBe(true);
     expect(r.refreshRequested).toBe(true);
     expect(r.persist[0]).toBe(20261129);
+  });
+
+  it("packs and runs landscape daily timetable across days without firmware changes", () => {
+    const profile = SCREEN_PROFILES["213"];
+    const packed = buildTimetableApp({
+      theme: "red",
+      slots: DEFAULT_TIMETABLE_SLOTS,
+      screen: profile,
+    });
+
+    expect(packed.assetCount).toBe(7);
+    const dv = new DataView(packed.bundle.buffer);
+    expect(dv.getUint16(30, true) & INKAPP_FLAG_LANDSCAPE).toBe(INKAPP_FLAG_LANDSCAPE);
+
+    // Sunday 2026-11-29 12:00 +08:00
+    const r1 = runInkVmSimulator({
+      bundle: packed.bundle,
+      visibleW: profile.visibleW,
+      hwW: profile.hwW,
+      height: profile.height,
+      unixTs: 1795924800,
+      tzOffsetMin: 480,
+    });
+    expect(r1.err).toBe(0);
+    expect(r1.fb.landscape).toBe(true);
+    expect(r1.refreshRequested).toBe(true);
+    expect(r1.persist[0]).toBe(20261129);
+
+    // Same day -> skip redraw
+    const r2 = runInkVmSimulator({
+      bundle: packed.bundle,
+      visibleW: profile.visibleW,
+      hwW: profile.hwW,
+      height: profile.height,
+      unixTs: 1795924800 + 3600,
+      tzOffsetMin: 480,
+      persist: r1.persist,
+    });
+    expect(r2.err).toBe(0);
+    expect(r2.refreshRequested).toBe(false);
+
+    // Next midnight -> Monday 2026-11-30 -> refreshes!
+    const r3 = runInkVmSimulator({
+      bundle: packed.bundle,
+      visibleW: profile.visibleW,
+      hwW: profile.hwW,
+      height: profile.height,
+      unixTs: r1.nextWakeTs,
+      tzOffsetMin: 480,
+      persist: r2.persist,
+    });
+    expect(r3.err).toBe(0);
+    expect(r3.refreshRequested).toBe(true);
+    expect(r3.persist[0]).toBe(20261130);
   });
 });

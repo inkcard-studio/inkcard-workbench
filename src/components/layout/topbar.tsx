@@ -69,6 +69,8 @@ export function Topbar() {
   let pageTitle = "";
   if (pathname === "/apps/calendar") {
     pageTitle = "自动翻页日历";
+  } else if (pathname === "/apps/timetable") {
+    pageTitle = "每日课程表";
   } else if (pathname === "/tools/ota") {
     pageTitle = "Telink BLE OTA 升级";
   } else if (pathname === "/tools/sws") {

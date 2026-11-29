@@ -3,6 +3,7 @@ import { RouteErrorBoundary } from "~/components/layout/error-boundary";
 import { RootLayout } from "~/components/layout/root-layout";
 import { CalendarAppPage } from "~/routes/apps/calendar";
 import { AppsPage } from "~/routes/apps/route";
+import { TimetableAppPage } from "~/routes/apps/timetable";
 import { DevicePage } from "~/routes/device/route";
 import { EditorPage } from "~/routes/editor/route";
 import { HomePage } from "~/routes/home/route";
@@ -22,6 +23,7 @@ export const router = createHashRouter([
       { path: "editor/:templateId", Component: EditorPage },
       { path: "apps", Component: AppsPage },
       { path: "apps/calendar", Component: CalendarAppPage },
+      { path: "apps/timetable", Component: TimetableAppPage },
       { path: "device", Component: DevicePage },
       { path: "tools", Component: ToolsPage },
       { path: "tools/ota", Component: BleOtaPage },
