@@ -32,6 +32,7 @@ import {
 } from "react-icons/lu";
 import { Navigate, useParams } from "react-router";
 import { AppIcon } from "~/components/icon";
+import { DateField } from "~/components/ui/date-field";
 import { SelectField } from "~/components/ui/select-field";
 import { Tooltip } from "~/components/ui/tooltip";
 import { useApp } from "~/features/app-state/use-app";
@@ -879,6 +880,13 @@ export function EditorPage() {
                         size="sm"
                         options={f.options ?? []}
                         value={str}
+                        onChange={(v) => patchValues(tpl, { [f.key]: v })}
+                      />
+                    ) : f.type === "date" ? (
+                      <DateField
+                        size="sm"
+                        value={str}
+                        placeholder={f.placeholder}
                         onChange={(v) => patchValues(tpl, { [f.key]: v })}
                       />
                     ) : f.type === "textarea" ? (

@@ -14,19 +14,21 @@ import {
   Stack,
   Text,
 } from "@chakra-ui/react";
-import { Fragment, useMemo } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   LuArrowUpRight,
   LuBluetooth,
   LuBookmark,
   LuCpu,
   LuMonitor,
+  LuPencil,
   LuSparkles,
   LuTrash2,
   LuWifiOff,
   LuWrench,
 } from "react-icons/lu";
 import { Link, useNavigate } from "react-router";
+import { DeviceAliasDialog } from "~/components/device-alias-dialog";
 import { AppIcon } from "~/components/icon";
 import { SocialLinks } from "~/components/social-links";
 import { useApp } from "~/features/app-state/use-app";
@@ -91,12 +93,18 @@ export function HomePage() {
     connectVirtualDevice,
     disconnectDevice,
     bleName,
+    deviceAlias,
+    deviceDisplayName,
+    setDeviceAlias,
     battery,
+    firmwareVersion,
     toastMsg,
     toastKind,
     applyScheme,
     deleteScheme,
   } = useApp();
+
+  const [aliasDialogOpen, setAliasDialogOpen] = useState(false);
 
   const supportedTemplates = useMemo(() => getSupportedCards(screenProfile), [screenProfile]);
 
@@ -515,9 +523,31 @@ export function HomePage() {
               </Flex>
               <Box minW="0">
                 <HStack gap="2" flexWrap="wrap">
-                  <Text fontFamily="mono" fontSize="sm" fontWeight="bold" truncate>
-                    {bleName || "InkCard"}
+                  <Text fontFamily={deviceAlias ? undefined : "mono"} fontSize="sm" fontWeight="bold" truncate>
+                    {deviceDisplayName || "InkCard"}
                   </Text>
+                  {deviceAlias && bleName && (
+                    <Text fontFamily="mono" fontSize="xs" color="fg.muted">
+                      {bleName}
+                    </Text>
+                  )}
+                  {!isVirtualDevice && bleName && (
+                    <IconButton
+                      aria-label="编辑设备备注"
+                      title="编辑本地备注名称"
+                      size="2xs"
+                      h="5"
+                      w="5"
+                      minW="5"
+                      variant="ghost"
+                      color="fg.muted"
+                      onClick={() => setAliasDialogOpen(true)}
+                    >
+                      <Icon boxSize="12px">
+                        <LuPencil />
+                      </Icon>
+                    </IconButton>
+                  )}
                   {isVirtualDevice && (
                     <Badge size="xs" variant="subtle" colorPalette="orange" fontFamily="mono" rounded="sm">
                       虚拟测试
@@ -526,6 +556,11 @@ export function HomePage() {
                   <Badge size="xs" variant="outline" colorPalette="red" fontFamily="mono" rounded="sm">
                     {screenProfile.label}
                   </Badge>
+                  {firmwareVersion && (
+                    <Badge size="xs" variant="outline" colorPalette="gray" fontFamily="mono" rounded="sm">
+                      FW {firmwareVersion}
+                    </Badge>
+                  )}
                   {battery && (
                     <Badge
                       size="xs"
@@ -559,6 +594,14 @@ export function HomePage() {
           </Flex>
         </Card.Body>
       </Card.Root>
+
+      <DeviceAliasDialog
+        open={aliasDialogOpen}
+        rawName={bleName}
+        initialAlias={deviceAlias}
+        onClose={() => setAliasDialogOpen(false)}
+        onSave={setDeviceAlias}
+      />
 
       {allSavedSchemes.length > 0 && (
         <Stack as="section" gap="2.5">

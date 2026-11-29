@@ -16,6 +16,13 @@ import type {
 } from "~/types";
 import { AppContext } from "~/features/app-state/use-app";
 import type { AppContextValue, ValuesPatch } from "~/features/app-state/use-app";
+import {
+  formatDeviceLabel,
+  getDeviceAlias as lookupDeviceAlias,
+  normalizeDeviceAlias,
+  sanitizeDeviceAliases,
+  updateDeviceAliases,
+} from "~/features/app-state/device-aliases";
 
 const STORAGE_KEY = "inkcard_state_v1";
 
@@ -35,6 +42,7 @@ function loadState(): PersistedState {
         inverts: parsed.inverts ?? {},
         layouts: parsed.layouts ?? {},
         savedSchemes: parsed.savedSchemes ?? {},
+        deviceAliases: sanitizeDeviceAliases(parsed.deviceAliases),
         flip180: Boolean(parsed.flip180),
         screenSize,
       };
@@ -48,6 +56,7 @@ function loadState(): PersistedState {
     inverts: {},
     layouts: {},
     savedSchemes: {},
+    deviceAliases: {},
     flip180: false,
     screenSize: "213",
   };
@@ -65,6 +74,7 @@ export function AppProvider(props: AppProviderProps) {
   const [isVirtualDevice, setIsVirtualDevice] = useState(false);
   const [bleName, setBleName] = useState("");
   const [battery, setBattery] = useState<BatteryInfo | null>(null);
+  const [firmwareVersion, setFirmwareVersion] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [progressText, setProgressText] = useState("推送到墨水屏");
@@ -125,6 +135,9 @@ export function AppProvider(props: AppProviderProps) {
       },
       onBatteryChange(info) {
         setBattery(info);
+      },
+      onFirmwareVersionChange(ver) {
+        setFirmwareVersion(ver);
       },
       onScreenSizeChange(w, h) {
         const next: ScreenProfileId | null = w === 128 && h === 296 ? "290" : w === 122 && h === 250 ? "213" : null;
@@ -265,6 +278,38 @@ export function AppProvider(props: AppProviderProps) {
       setState((prev) => ({ ...prev, flip180: val }));
     };
 
+    const getDeviceAlias = (rawName: string): string => lookupDeviceAlias(state.deviceAliases, rawName);
+
+    const setDeviceAlias = (rawName: string, alias: string) => {
+      const key = rawName.trim();
+      if (!key) return;
+      const cleanAlias = normalizeDeviceAlias(alias);
+      setState((prev) => {
+        const nextAliases = updateDeviceAliases(prev.deviceAliases, key, cleanAlias);
+        if (nextAliases === prev.deviceAliases) return prev;
+        return { ...prev, deviceAliases: nextAliases };
+      });
+      if (cleanAlias) {
+        showToast(`已设置设备备注「${cleanAlias}」`, "ok");
+      } else {
+        showToast("已清除设备备注", "ok");
+      }
+    };
+
+    const removeDeviceAlias = (rawName: string) => {
+      const key = rawName.trim();
+      if (!key) return;
+      setState((prev) => {
+        const nextAliases = updateDeviceAliases(prev.deviceAliases, key, "");
+        if (nextAliases === prev.deviceAliases) return prev;
+        return { ...prev, deviceAliases: nextAliases };
+      });
+      showToast("已删除设备备注", "ok");
+    };
+
+    const deviceAlias = bleConnected && !isVirtualDevice && bleName ? getDeviceAlias(bleName) : "";
+    const deviceDisplayName = bleConnected ? formatDeviceLabel(bleName, deviceAlias, "已连接") : "";
+
     const connectVirtualDevice = (screenSize: ScreenProfileId) => {
       const profile = SCREEN_PROFILES[screenSize];
       setState((prev) => (prev.screenSize === screenSize ? prev : { ...prev, screenSize }));
@@ -273,6 +318,7 @@ export function AppProvider(props: AppProviderProps) {
       setBleConnecting(false);
       setBleName(`虚拟价签 ${profile.shortLabel}`);
       setBattery({ mv: 3020, pct: 95, low: false });
+      setFirmwareVersion("v1.9");
       const ts = new Date().toTimeString().slice(0, 8);
       setBleLog(
         (prev) => `[${ts}] [虚拟设备] 已连接 ${profile.label}（仅本地预览，不支持真实发送）\n${prev.slice(0, 4000)}`,
@@ -287,6 +333,7 @@ export function AppProvider(props: AppProviderProps) {
         setBleConnected(false);
         setBleName("");
         setBattery(null);
+        setFirmwareVersion(null);
         setToastMsg("所见即所得 · 三色屏刷新约 15 秒");
         setToastKind("");
         return;
@@ -320,7 +367,13 @@ export function AppProvider(props: AppProviderProps) {
       connectVirtualDevice,
       disconnectDevice,
       bleName,
+      deviceAlias,
+      deviceDisplayName,
+      getDeviceAlias,
+      setDeviceAlias,
+      removeDeviceAlias,
       battery,
+      firmwareVersion,
       uploading,
       progressPct,
       progressText,
@@ -337,6 +390,7 @@ export function AppProvider(props: AppProviderProps) {
     isVirtualDevice,
     bleName,
     battery,
+    firmwareVersion,
     uploading,
     progressPct,
     progressText,

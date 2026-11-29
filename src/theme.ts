@@ -49,7 +49,19 @@ const config = defineConfig({
   globalCss: {
     "*": {
       scrollbarWidth: "thin",
+      scrollbarColor: "var(--chakra-colors-border-emphasized) transparent",
       WebkitTapHighlightColor: "transparent",
+    },
+    "*::-webkit-scrollbar": {
+      width: "6px",
+      height: "6px",
+    },
+    "*::-webkit-scrollbar-track": {
+      background: "transparent",
+    },
+    "*::-webkit-scrollbar-thumb": {
+      background: "var(--chakra-colors-border-emphasized)",
+      borderRadius: "9999px",
     },
     "html, body": {
       margin: 0,

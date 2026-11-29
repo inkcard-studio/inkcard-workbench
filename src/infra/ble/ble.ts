@@ -126,6 +126,7 @@ export interface BleHooks {
   onConnectingChange?: (connecting: boolean) => void;
   onUploadingChange?: (busy: boolean) => void;
   onBatteryChange?: (info: BatteryInfo | null) => void;
+  onFirmwareVersionChange?: (version: string | null) => void;
   onScreenSizeChange?: (width: number, height: number) => void;
 }
 
@@ -145,6 +146,7 @@ export function createBleController(hooks: BleHooks = {}): BleController {
   const emitConnecting = hooks.onConnectingChange ?? (() => {});
   const emitUploading = hooks.onUploadingChange ?? (() => {});
   const emitBattery = hooks.onBatteryChange ?? (() => {});
+  const emitFirmwareVersion = hooks.onFirmwareVersionChange ?? (() => {});
   const emitScreenSize = hooks.onScreenSizeChange ?? (() => {});
 
   let bleDevice: BleDevice | null = null;
@@ -433,7 +435,9 @@ export function createBleController(hooks: BleHooks = {}): BleController {
         const lowBat = bytes[6] === 1;
         const w = bytes.length >= 11 ? bytes[7] | (bytes[8] << 8) : 0;
         const h = bytes.length >= 11 ? bytes[9] | (bytes[10] << 8) : 0;
-        emitLog(`InkCard FW v${bytes[1]}.${bytes[2]} state=${bytes[3]}${w && h ? ` ${w}x${h}` : ""}`);
+        const fwVersion = `v${bytes[1]}.${bytes[2]}`;
+        emitLog(`InkCard FW ${fwVersion} state=${bytes[3]}${w && h ? ` ${w}x${h}` : ""}`);
+        emitFirmwareVersion(fwVersion);
         if (w > 0 && h > 0) emitScreenSize(w, h);
         reportBattery(mv, lowBat, true);
       }
@@ -458,6 +462,7 @@ export function createBleController(hooks: BleHooks = {}): BleController {
     connectedAt = 0;
     setUploading(false);
     emitBattery(null);
+    emitFirmwareVersion(null);
     emitConn(false, "");
     emitProgress(0, "推送到墨水屏");
     emitToast("蓝牙已断开");

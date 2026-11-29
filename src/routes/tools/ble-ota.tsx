@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { LuBluetooth, LuCheck, LuCopy, LuFileUp, LuRefreshCw, LuTrash2 } from "react-icons/lu";
 import { toaster } from "~/components/ui/toaster";
+import { formatDeviceWithRaw } from "~/features/app-state/device-aliases";
 import { useApp } from "~/features/app-state/use-app";
 import {
   TELINK_OTA_CHAR,
@@ -61,7 +62,7 @@ function delay(ms: number) {
 }
 
 export function BleOtaPage() {
-  const { ble } = useApp();
+  const { ble, getDeviceAlias } = useApp();
   const [namePrefix, setNamePrefix] = useState("");
   const [hideUnknown, setHideUnknown] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -297,7 +298,11 @@ export function BleOtaPage() {
                 rounded="sm"
                 flexShrink={0}
               >
-                {connected ? `已连接 · ${deviceName}` : connecting ? "连接中..." : "未连接"}
+                {connected
+                  ? `已连接 · ${formatDeviceWithRaw(deviceName, getDeviceAlias(deviceName), "已连接")}`
+                  : connecting
+                    ? "连接中..."
+                    : "未连接"}
               </Badge>
             </Flex>
 

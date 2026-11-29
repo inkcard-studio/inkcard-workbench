@@ -213,14 +213,16 @@ describe("createBleController (InkCard 0xFE01)", () => {
     expect(progress.at(-1)).toEqual([0, "推送到墨水屏"]);
   });
 
-  it("parses INFO screen size + low-battery warning and compresses bitplanes with RLE", async () => {
+  it("parses INFO screen size + firmware version + low-battery warning and compresses bitplanes with RLE", async () => {
     const batteries: Array<{ mv: number; pct: number; low: boolean } | null> = [];
+    const firmwareVersions: Array<string | null> = [];
     const screenSizes: Array<[number, number]> = [];
     const toasts: Array<[string, string | undefined]> = [];
     const uploadingStates: boolean[] = [];
 
     const ble = createBleController({
       onBatteryChange: (b) => batteries.push(b),
+      onFirmwareVersionChange: (v) => firmwareVersions.push(v),
       onScreenSizeChange: (w, h) => screenSizes.push([w, h]),
       onToast: (msg, cls) => toasts.push([msg, cls]),
       onUploadingChange: (busy) => uploadingStates.push(busy),
@@ -231,8 +233,9 @@ describe("createBleController (InkCard 0xFE01)", () => {
 
     expect(mockChar.writes[0]).toBe("04");
 
-    // INFO reply: low battery 2450mV (92 09, low=1), screen 128x296 (80 00, 28 01)
+    // INFO reply: FW v1.7, low battery 2450mV (92 09, low=1), screen 128x296 (80 00, 28 01)
     mockChar.emitNotify("8501070092090180002801");
+    expect(firmwareVersions.at(-1)).toBe("v1.7");
     expect(batteries.at(-1)).toMatchObject({ mv: 2450, low: true });
     expect(screenSizes.at(-1)).toEqual([128, 296]);
     expect(toasts.at(-1)?.[0]).toContain("电量偏低");

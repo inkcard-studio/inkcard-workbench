@@ -191,6 +191,7 @@ export interface PersistedState {
   inverts: Record<string, boolean>;
   layouts: Record<string, string>;
   savedSchemes: Record<string, SavedScheme[]>;
+  deviceAliases: Record<string, string>;
   flip180: boolean;
   screenSize: ScreenProfileId;
 }

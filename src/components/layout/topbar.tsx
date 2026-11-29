@@ -18,14 +18,17 @@ import {
   LuBatteryCharging,
   LuChevronDown,
   LuChevronLeft,
+  LuCpu,
   LuLayoutGrid,
   LuMonitor,
+  LuPencil,
   LuPower,
   LuSettings,
   LuSmartphone,
   LuWrench,
 } from "react-icons/lu";
 import { useLocation, useNavigate, useParams } from "react-router";
+import { DeviceAliasDialog } from "~/components/device-alias-dialog";
 import { Tooltip } from "~/components/ui/tooltip";
 import { useApp } from "~/features/app-state/use-app";
 import { getCardById } from "~/features/cards";
@@ -40,9 +43,22 @@ export function Topbar() {
   const { pathname } = useLocation();
   const { templateId } = useParams();
   const navigate = useNavigate();
-  const { ble, bleConnected, bleConnecting, isVirtualDevice, disconnectDevice, bleName, battery, screenProfile } =
-    useApp();
+  const {
+    ble,
+    bleConnected,
+    bleConnecting,
+    isVirtualDevice,
+    disconnectDevice,
+    bleName,
+    deviceAlias,
+    deviceDisplayName,
+    setDeviceAlias,
+    battery,
+    firmwareVersion,
+    screenProfile,
+  } = useApp();
   const [devicePopoverOpen, setDevicePopoverOpen] = useState(false);
+  const [aliasDialogOpen, setAliasDialogOpen] = useState(false);
 
   const isTopLevel = pathname === "/" || pathname === "/tools" || pathname === "/device";
   const isToolSubRoute = pathname.startsWith("/tools/");
@@ -69,6 +85,11 @@ export function Topbar() {
   function handleGoDevice() {
     setDevicePopoverOpen(false);
     void navigate("/device");
+  }
+
+  function handleOpenAliasDialog() {
+    setDevicePopoverOpen(false);
+    setAliasDialogOpen(true);
   }
 
   return (
@@ -224,10 +245,11 @@ export function Topbar() {
                     variant="subtle"
                     colorPalette={blePalette}
                     px="2.5"
+                    title={deviceAlias ? `${deviceAlias} (${bleName})` : bleName || "已连接"}
                   >
                     <Box boxSize="2" rounded="full" flexShrink={0} bg={battery?.low ? "red.500" : "green.500"} />
-                    <Text maxW="92px" truncate>
-                      {bleName || "已连接"}
+                    <Text maxW="104px" truncate>
+                      {deviceDisplayName || "已连接"}
                     </Text>
                     {battery && (
                       <Badge size="xs" variant="solid" colorPalette={battery.low ? "red" : "green"} rounded="sm">
@@ -252,17 +274,44 @@ export function Topbar() {
                     >
                       <Popover.Body p="3.5">
                         <Stack gap="3">
-                          <HStack justify="space-between" gap="2">
-                            <HStack gap="2" minW="0">
+                          <HStack justify="space-between" align="flex-start" gap="2">
+                            <HStack gap="2" minW="0" align="flex-start">
                               <Box
                                 boxSize="2"
+                                mt="1.5"
                                 rounded="full"
                                 flexShrink={0}
                                 bg={battery?.low ? "red.500" : "green.500"}
                               />
-                              <Text fontFamily="mono" fontSize="sm" fontWeight="bold" truncate>
-                                {bleName || "InkCard"}
-                              </Text>
+                              <Box minW="0">
+                                <HStack gap="1" minW="0">
+                                  <Text fontFamily={deviceAlias ? undefined : "mono"} fontSize="sm" fontWeight="bold" truncate>
+                                    {deviceDisplayName || "InkCard"}
+                                  </Text>
+                                  {!isVirtualDevice && bleName && (
+                                    <IconButton
+                                      aria-label="编辑设备备注"
+                                      title="编辑设备备注"
+                                      size="2xs"
+                                      h="5"
+                                      w="5"
+                                      minW="5"
+                                      variant="ghost"
+                                      color="fg.muted"
+                                      onClick={handleOpenAliasDialog}
+                                    >
+                                      <Icon boxSize="11px">
+                                        <LuPencil />
+                                      </Icon>
+                                    </IconButton>
+                                  )}
+                                </HStack>
+                                {deviceAlias && bleName && (
+                                  <Text fontFamily="mono" fontSize="11px" color="fg.muted" truncate>
+                                    {bleName}
+                                  </Text>
+                                )}
+                              </Box>
                             </HStack>
                             <Badge
                               size="xs"
@@ -270,6 +319,7 @@ export function Topbar() {
                               colorPalette={isVirtualDevice ? "orange" : "green"}
                               fontFamily="mono"
                               rounded="sm"
+                              flexShrink={0}
                             >
                               {isVirtualDevice ? "虚拟测试" : "已连接"}
                             </Badge>
@@ -296,6 +346,17 @@ export function Topbar() {
                               </HStack>
                               <Text fontFamily="mono" fontWeight="medium" color={battery?.low ? "red.500" : undefined}>
                                 {battery ? `${(battery.mv / 1000).toFixed(2)}V · ${battery.pct}%` : "未读取"}
+                              </Text>
+                            </HStack>
+                            <HStack justify="space-between" fontSize="xs">
+                              <HStack gap="1.5" color="fg.muted">
+                                <Icon boxSize="13px">
+                                  <LuCpu />
+                                </Icon>
+                                <Text>固件版本</Text>
+                              </HStack>
+                              <Text fontFamily="mono" fontWeight="medium">
+                                {firmwareVersion || "未读取"}
                               </Text>
                             </HStack>
                           </Stack>
@@ -356,6 +417,14 @@ export function Topbar() {
             ))}
         </HStack>
       </Flex>
+
+      <DeviceAliasDialog
+        open={aliasDialogOpen}
+        rawName={bleName}
+        initialAlias={deviceAlias}
+        onClose={() => setAliasDialogOpen(false)}
+        onSave={setDeviceAlias}
+      />
     </Box>
   );
 }

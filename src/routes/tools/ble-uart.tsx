@@ -17,6 +17,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { LuBluetooth, LuSend, LuTrash2, LuUsb } from "react-icons/lu";
 import { SelectField } from "~/components/ui/select-field";
+import { formatDeviceWithRaw } from "~/features/app-state/device-aliases";
+import { useApp } from "~/features/app-state/use-app";
 import {
   FFE0_SVC,
   FFE1_CHR,
@@ -81,6 +83,7 @@ function nowTs() {
 }
 
 export function BleUartPage() {
+  const { getDeviceAlias } = useApp();
   /* BLE State */
   const [bleConnected, setBleConnected] = useState(false);
   const [bleName, setBleName] = useState("");
@@ -415,7 +418,7 @@ export function BleUartPage() {
     <Stack as="main" gap="4">
       <Flex wrap="wrap" gap="1.5" fontFamily="mono">
         <Badge size="sm" variant="subtle" colorPalette={bleConnected ? "green" : "gray"} rounded="full">
-          BLE: {bleConnected ? bleName : "未连接"}
+          BLE: {bleConnected ? formatDeviceWithRaw(bleName, getDeviceAlias(bleName), "已连接") : "未连接"}
         </Badge>
         <Badge size="sm" variant="subtle" colorPalette={serConnected ? "green" : "gray"} rounded="full">
           UART: {serConnected ? `${serBaud}` : "未连接"}

@@ -36,7 +36,13 @@ export interface AppContextValue {
   connectVirtualDevice: (screenSize: "213" | "290") => void;
   disconnectDevice: () => Promise<void>;
   bleName: string;
+  deviceAlias: string;
+  deviceDisplayName: string;
+  getDeviceAlias: (rawName: string) => string;
+  setDeviceAlias: (rawName: string, alias: string) => void;
+  removeDeviceAlias: (rawName: string) => void;
   battery: BatteryInfo | null;
+  firmwareVersion: string | null;
   uploading: boolean;
   progressPct: number;
   progressText: string;

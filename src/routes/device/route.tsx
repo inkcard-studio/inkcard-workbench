@@ -1,10 +1,27 @@
-import { Badge, Box, Button, Card, HStack, Heading, Icon, SimpleGrid, Stack, Switch, Text } from "@chakra-ui/react";
+import {
+  Badge,
+  Box,
+  Button,
+  Card,
+  HStack,
+  Heading,
+  Icon,
+  IconButton,
+  SimpleGrid,
+  Stack,
+  Switch,
+  Text,
+} from "@chakra-ui/react";
 import { useTheme } from "next-themes";
 import { useState } from "react";
-import { LuCheck, LuCopy, LuMonitor, LuMoon, LuSun } from "react-icons/lu";
+import { LuCheck, LuCopy, LuMonitor, LuMoon, LuPencil, LuRefreshCw, LuSun, LuTrash2 } from "react-icons/lu";
+import { DeviceAliasDialog } from "~/components/device-alias-dialog";
 import { SocialLinks } from "~/components/social-links";
 import { toaster } from "~/components/ui/toaster";
+import { formatDeviceWithRaw } from "~/features/app-state/device-aliases";
 import { useApp } from "~/features/app-state/use-app";
+
+const SHOW_DEV_ACTIONS = import.meta.env.DEV;
 
 const THEME_OPTIONS = [
   { value: "light", label: "浅色", icon: LuSun },
@@ -14,10 +31,29 @@ const THEME_OPTIONS = [
 
 export function DevicePage() {
   const { theme = "light", setTheme } = useTheme();
-  const { state, setFlip180, screenProfile, ble, bleConnected, isVirtualDevice, bleName, battery, bleLog } = useApp();
+  const {
+    state,
+    setFlip180,
+    screenProfile,
+    ble,
+    bleConnected,
+    isVirtualDevice,
+    bleName,
+    deviceAlias,
+    getDeviceAlias,
+    setDeviceAlias,
+    removeDeviceAlias,
+    battery,
+    firmwareVersion,
+    bleLog,
+  } = useApp();
   const canSendBle = bleConnected && !isVirtualDevice;
 
   const [copiedLog, setCopiedLog] = useState(false);
+  const [aliasDialogTarget, setAliasDialogTarget] = useState<string | null>(null);
+
+  const savedAliases = Object.entries(state.deviceAliases);
+  const currentBadgeLabel = formatDeviceWithRaw(bleName, deviceAlias, "已连接");
 
   async function handleCopyBleLog() {
     if (!bleLog) return;
@@ -41,8 +77,8 @@ export function DevicePage() {
               设备与外观设置
             </Heading>
             {bleConnected && (
-              <Badge size="xs" variant="subtle" colorPalette="green" fontFamily="mono" rounded="sm">
-                {bleName || "已连接"}
+              <Badge size="xs" variant="subtle" colorPalette="green" fontFamily="mono" rounded="sm" maxW="65%" truncate>
+                {currentBadgeLabel}
                 {battery ? ` · ${(battery.mv / 1000).toFixed(2)}V (${battery.pct}%)` : ""}
               </Badge>
             )}
@@ -62,6 +98,126 @@ export function DevicePage() {
               {bleConnected ? screenProfile.label : "未连接"}
             </Badge>
           </HStack>
+
+          <HStack justify="space-between" rounded="md" borderWidth="1px" borderColor="border.card" bg="bg.inset" p="3">
+            <Text fontSize="xs" fontWeight="medium">
+              固件版本
+            </Text>
+            <Badge
+              size="xs"
+              variant="outline"
+              colorPalette={bleConnected && firmwareVersion ? "green" : "gray"}
+              fontFamily="mono"
+              rounded="sm"
+            >
+              {bleConnected ? firmwareVersion || "未读取" : "未连接"}
+            </Badge>
+          </HStack>
+
+          <Stack gap="2" rounded="md" borderWidth="1px" borderColor="border.card" bg="bg.inset" p="3">
+            <HStack justify="space-between" gap="2">
+              <Stack gap="0.5" minW="0">
+                <Text fontSize="xs" fontWeight="medium">
+                  设备备注名称
+                </Text>
+                <Text fontSize="11px" color="fg.subtle">
+                  {canSendBle && bleName
+                    ? deviceAlias
+                      ? `${deviceAlias} (${bleName})`
+                      : `未设置 · ${bleName}`
+                    : isVirtualDevice
+                      ? "虚拟测试设备不支持设置备注名称"
+                      : "仅保存在本机浏览器，不修改设备蓝牙名称"}
+                </Text>
+              </Stack>
+              {canSendBle && bleName && (
+                <Button
+                  size="xs"
+                  h="7"
+                  px="2.5"
+                  rounded="md"
+                  fontFamily="mono"
+                  variant="outline"
+                  flexShrink={0}
+                  onClick={() => setAliasDialogTarget(bleName)}
+                >
+                  <Icon boxSize="12px">
+                    <LuPencil />
+                  </Icon>
+                  {deviceAlias ? "修改备注" : "设置备注"}
+                </Button>
+              )}
+            </HStack>
+
+            {savedAliases.length > 0 && (
+              <Stack gap="1.5" pt="2" borderTopWidth="1px" borderColor="border.card">
+                <Text fontSize="11px" fontWeight="medium" color="fg.muted">
+                  已保存的设备备注（{savedAliases.length}）
+                </Text>
+                {savedAliases.map(([rawName, alias]) => {
+                  const isCurrent = canSendBle && bleName === rawName;
+                  return (
+                    <HStack
+                      key={rawName}
+                      justify="space-between"
+                      gap="2"
+                      rounded="sm"
+                      borderWidth="1px"
+                      borderColor="border.card"
+                      bg="bg.surface"
+                      px="2.5"
+                      py="1.5"
+                    >
+                      <HStack gap="2" minW="0" flex="1">
+                        <Text fontSize="xs" fontWeight="semibold" truncate>
+                          {alias}
+                        </Text>
+                        <Text fontFamily="mono" fontSize="11px" color="fg.muted" flexShrink={0}>
+                          {rawName}
+                        </Text>
+                        {isCurrent && (
+                          <Badge size="xs" variant="subtle" colorPalette="green" fontFamily="mono" rounded="sm">
+                            当前
+                          </Badge>
+                        )}
+                      </HStack>
+                      <HStack gap="1" flexShrink={0}>
+                        <IconButton
+                          aria-label={`编辑 ${rawName} 备注`}
+                          title="编辑备注"
+                          size="2xs"
+                          h="6"
+                          w="6"
+                          variant="ghost"
+                          color="fg.muted"
+                          onClick={() => setAliasDialogTarget(rawName)}
+                        >
+                          <Icon boxSize="12px">
+                            <LuPencil />
+                          </Icon>
+                        </IconButton>
+                        <IconButton
+                          aria-label={`删除 ${rawName} 备注`}
+                          title="删除备注"
+                          size="2xs"
+                          h="6"
+                          w="6"
+                          variant="ghost"
+                          color="fg.muted"
+                          _hover={{ color: "red.500" }}
+                          onClick={() => removeDeviceAlias(rawName)}
+                        >
+                          <Icon boxSize="12px">
+                            <LuTrash2 />
+                          </Icon>
+                        </IconButton>
+                      </HStack>
+                    </HStack>
+                  );
+                })}
+              </Stack>
+            )}
+          </Stack>
 
           <Stack gap="2" rounded="md" borderWidth="1px" borderColor="border.card" bg="bg.inset" p="3">
             <Text fontSize="xs" fontWeight="medium">
@@ -108,21 +264,82 @@ export function DevicePage() {
               </Switch.Control>
             </Switch.Root>
           </HStack>
+        </Card.Body>
+      </Card.Root>
 
-          <Stack gap="2">
-            <SimpleGrid columns={2} gap="2.5">
+      <Card.Root bg="bg.surface" borderColor="border.card" rounded="lg" h="full">
+        <Card.Body p="4" gap="3" display="flex" flexDirection="column">
+          <HStack justify="space-between" gap="2" flexWrap="wrap">
+            <Heading as="h2" fontFamily="serif" size="sm" fontWeight="semibold">
+              蓝牙通信日志
+            </Heading>
+            <HStack gap="1.5">
               <Button
-                size="sm"
+                size="xs"
+                h="7"
                 rounded="md"
                 fontFamily="mono"
                 variant="outline"
                 disabled={!canSendBle}
                 onClick={() => ble.readDeviceInfo()}
               >
+                <Icon boxSize="12px">
+                  <LuRefreshCw />
+                </Icon>
                 读取电量与信息
               </Button>
               <Button
-                size="sm"
+                size="xs"
+                h="7"
+                rounded="md"
+                fontFamily="mono"
+                variant="outline"
+                disabled={!bleLog}
+                onClick={() => void handleCopyBleLog()}
+              >
+                <Icon boxSize="12px" color={copiedLog ? "green.500" : undefined}>
+                  {copiedLog ? <LuCheck /> : <LuCopy />}
+                </Icon>
+                {copiedLog ? "已复制" : "复制"}
+              </Button>
+            </HStack>
+          </HStack>
+
+          <Box flex="1" minH={{ base: "48", lg: "0" }} position="relative">
+            <Box
+              position={{ base: "static", lg: "absolute" }}
+              inset={{ lg: "0" }}
+              minH={{ base: "48", lg: "0" }}
+              maxH={{ base: "60", lg: "none" }}
+              overflow="auto"
+              rounded="md"
+              borderWidth="1px"
+              borderColor="border.card"
+              bg="bg.inset"
+              p="3"
+              fontFamily="mono"
+              fontSize="11px"
+              lineHeight="relaxed"
+              color="fg.muted"
+              whiteSpace="pre"
+            >
+              {bleLog || "暂无日志"}
+            </Box>
+          </Box>
+
+          {SHOW_DEV_ACTIONS && (
+            <HStack justify="space-between" gap="2" pt="1">
+              <HStack gap="1.5">
+                <Badge size="xs" variant="subtle" colorPalette="orange" fontFamily="mono" rounded="sm">
+                  DEV
+                </Badge>
+                <Text fontSize="11px" color="fg.subtle">
+                  {canSendBle ? "开发模式硬件测试指令" : "连接真实设备后可执行"}
+                </Text>
+              </HStack>
+              <Button
+                size="xs"
+                h="7"
                 rounded="md"
                 fontFamily="mono"
                 variant="outline"
@@ -132,57 +349,8 @@ export function DevicePage() {
               >
                 预览低电提示页
               </Button>
-            </SimpleGrid>
-            {!canSendBle && (
-              <Text fontFamily="mono" fontSize="11px" color="fg.subtle">
-                {isVirtualDevice ? "虚拟测试设备不支持真实蓝牙硬件指令" : "请先在顶部连接蓝牙设备以执行硬件指令"}
-              </Text>
-            )}
-          </Stack>
-        </Card.Body>
-      </Card.Root>
-
-      <Card.Root bg="bg.surface" borderColor="border.card" rounded="lg" h="full">
-        <Card.Body p="4" gap="3" display="flex" flexDirection="column">
-          <HStack justify="space-between">
-            <Heading as="h2" fontFamily="serif" size="sm" fontWeight="semibold">
-              蓝牙通信日志
-            </Heading>
-            <Button
-              size="xs"
-              h="7"
-              rounded="md"
-              fontFamily="mono"
-              variant="outline"
-              disabled={!bleLog}
-              onClick={() => void handleCopyBleLog()}
-            >
-              <Icon boxSize="12px" color={copiedLog ? "green.500" : undefined}>
-                {copiedLog ? <LuCheck /> : <LuCopy />}
-              </Icon>
-              {copiedLog ? "已复制" : "复制"}
-            </Button>
-          </HStack>
-
-          <Box
-            flex="1"
-            minH="48"
-            maxH={{ base: "60", lg: "280px" }}
-            overflowY="auto"
-            rounded="md"
-            borderWidth="1px"
-            borderColor="border.card"
-            bg="bg.inset"
-            p="3"
-            fontFamily="mono"
-            fontSize="11px"
-            lineHeight="relaxed"
-            color="fg.muted"
-            whiteSpace="pre-wrap"
-            wordBreak="break-all"
-          >
-            {bleLog || "暂无日志"}
-          </Box>
+            </HStack>
+          )}
         </Card.Body>
       </Card.Root>
 
@@ -205,6 +373,14 @@ export function DevicePage() {
           <SocialLinks align="left" />
         </Card.Body>
       </Card.Root>
+
+      <DeviceAliasDialog
+        open={aliasDialogTarget !== null}
+        rawName={aliasDialogTarget ?? ""}
+        initialAlias={aliasDialogTarget ? getDeviceAlias(aliasDialogTarget) : ""}
+        onClose={() => setAliasDialogTarget(null)}
+        onSave={setDeviceAlias}
+      />
     </SimpleGrid>
   );
 }
