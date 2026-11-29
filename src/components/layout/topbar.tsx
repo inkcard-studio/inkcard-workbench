@@ -32,6 +32,7 @@ import { DeviceAliasDialog } from "~/components/device-alias-dialog";
 import { Tooltip } from "~/components/ui/tooltip";
 import { useApp } from "~/features/app-state/use-app";
 import { getCardById } from "~/features/cards";
+import { getInkAppByPath } from "~/features/inkapps/registry";
 
 const NAV_TABS = [
   { to: "/", label: "卡片", icon: LuLayoutGrid, match: (p: string) => p === "/" || p.startsWith("/cards/") },
@@ -67,10 +68,9 @@ export function Topbar() {
   const isToolsSection = pathname === "/tools" || isToolSubRoute;
 
   let pageTitle = "";
-  if (pathname === "/apps/calendar") {
-    pageTitle = "自动翻页日历";
-  } else if (pathname === "/apps/timetable") {
-    pageTitle = "每日课程表";
+  const inkAppMeta = getInkAppByPath(pathname);
+  if (inkAppMeta) {
+    pageTitle = inkAppMeta.shortTitle;
   } else if (pathname === "/tools/ota") {
     pageTitle = "Telink BLE OTA 升级";
   } else if (pathname === "/tools/sws") {

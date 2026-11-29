@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { buildAutoCalendarApp } from "~/features/inkapps/calendar-app";
+import { DEFAULT_TIMETABLE_SLOTS, buildTimetableApp } from "~/features/inkapps/timetable-app";
 import { SCREEN_PROFILES } from "~/types";
-import { buildAutoCalendarApp } from "./calendar-app";
 import { validateInkAppBundle } from "./helpers";
 import {
   BytecodeBuilder,
@@ -14,7 +15,6 @@ import {
   packInkAppBundle,
 } from "./isa";
 import { runInkVmSimulator, simUnixToDate } from "./simulator";
-import { DEFAULT_TIMETABLE_SLOTS, buildTimetableApp } from "./timetable-app";
 
 describe("InkApp bundler + simulator (Auto Calendar)", () => {
   it("packs a valid INKA header and CRC32 for both 2.13 and 2.9 screens", () => {

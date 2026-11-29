@@ -1,5 +1,4 @@
 import {
-  Alert,
   Badge,
   Box,
   Button,
@@ -7,7 +6,6 @@ import {
   CloseButton,
   Dialog,
   Field,
-  Flex,
   HStack,
   Heading,
   Icon,
@@ -15,7 +13,6 @@ import {
   Input,
   Menu,
   Portal,
-  Progress,
   SimpleGrid,
   Stack,
   Table,
@@ -28,18 +25,28 @@ import {
   LuBookOpen,
   LuChevronLeft,
   LuChevronRight,
-  LuDownload,
   LuFolderOpen,
   LuPlus,
   LuSave,
   LuStar,
   LuTrash2,
-  LuUpload,
   LuX,
 } from "react-icons/lu";
 import { DateField } from "~/components/ui/date-field";
 import { toaster } from "~/components/ui/toaster";
 import { useApp } from "~/features/app-state/use-app";
+import { InkAppDeployActions } from "~/features/inkapps/inkapp-deploy-actions";
+import { InkAppPreviewCanvas } from "~/features/inkapps/inkapp-preview-canvas";
+import { InkAppStatsCard } from "~/features/inkapps/inkapp-stats";
+import {
+  DEFAULT_TIMETABLE_SLOTS,
+  SCHOOL_TIMETABLE_SLOTS,
+  TIMETABLE_MAX_ROWS,
+  WEEKDAY_SHORT,
+  buildTimetableApp,
+} from "~/features/inkapps/timetable-app";
+import type { TimetableCell, TimetableSlot, WeekCells } from "~/features/inkapps/timetable-app";
+import { useInkAppDeploy } from "~/features/inkapps/use-inkapp-deploy";
 import { areBitmapFontsReady, preloadBitmapFonts } from "~/infra/canvas/bitmap-font";
 import {
   addDaysIso,
@@ -48,17 +55,7 @@ import {
   isoDateWeekday,
   todayIsoStr,
 } from "~/infra/inkapp/helpers";
-import { INKAPP_SLOT_MAX_BYTES } from "~/infra/inkapp/isa";
-import { renderSimFbToCanvas, runInkVmSimulator, simUnixToDate } from "~/infra/inkapp/simulator";
-import {
-  DEFAULT_TIMETABLE_SLOTS,
-  SCHOOL_TIMETABLE_SLOTS,
-  TIMETABLE_MAX_ROWS,
-  WEEKDAY_SHORT,
-  buildTimetableApp,
-} from "~/infra/inkapp/timetable-app";
-import type { TimetableCell, TimetableSlot, WeekCells } from "~/infra/inkapp/timetable-app";
-import { DOT_GRID_STYLES } from "~/theme";
+import { runInkVmSimulator } from "~/infra/inkapp/simulator";
 import { SCREEN_PROFILES } from "~/types";
 import type { ScreenProfileId } from "~/types";
 
@@ -149,8 +146,8 @@ function loadSavedList(): SavedTimetable[] {
 }
 
 export function TimetableAppPage() {
-  const { state, ble, bleConnected, isVirtualDevice, screenProfile, uploading } = useApp();
-  const canSendBle = bleConnected && !isVirtualDevice;
+  const { state, bleConnected, screenProfile } = useApp();
+  const deploy = useInkAppDeploy();
 
   const [theme, setTheme] = useState<"red" | "black">("red");
   const [rows, setRows] = useState<EditableSlotRow[]>(() => loadSavedSlots());
@@ -163,11 +160,6 @@ export function TimetableAppPage() {
   const [manualScreenId, setManualScreenId] = useState<ScreenProfileId>(screenProfile.id);
   const [fontsReady, setFontsReady] = useState(() => areBitmapFontsReady());
 
-  const [busyText, setBusyText] = useState("");
-  const [deployPct, setDeployPct] = useState(0);
-  const [deploying, setDeploying] = useState(false);
-
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const slots = useMemo<TimetableSlot[]>(
@@ -226,18 +218,6 @@ export function TimetableAppPage() {
       tzOffsetMin,
     });
   }, [packed.bundle, activeScreen, previewDate, tzOffsetMin]);
-
-  useEffect(() => {
-    if (canvasRef.current && simResult.err === 0) {
-      renderSimFbToCanvas(simResult.fb, canvasRef.current);
-    }
-  }, [simResult]);
-
-  const nextWakeLabel = useMemo(() => {
-    if (!simResult.wakeUpdated || simResult.nextWakeTs === 0) return "未预约";
-    const d = simUnixToDate(simResult.nextWakeTs, tzOffsetMin);
-    return `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")} ${String(d.hour).padStart(2, "0")}:${String(d.minute).padStart(2, "0")}:${String(d.second).padStart(2, "0")}`;
-  }, [simResult.wakeUpdated, simResult.nextWakeTs, tzOffsetMin]);
 
   const previewWday = isoDateWeekday(previewDate);
   const tomorrowWday = (previewWday + 1) % 7;
@@ -368,51 +348,6 @@ export function TimetableAppPage() {
     }
   }
 
-  async function handleDeploy() {
-    if (!canSendBle || deploying || uploading) return;
-    setDeploying(true);
-    setDeployPct(2);
-    setBusyText("同步当前时间与时区...");
-    try {
-      await ble.syncTime();
-      await ble.uploadAppBundle(packed.bundle, (pct, text) => {
-        setDeployPct(pct);
-        setBusyText(text);
-      });
-      setBusyText("触发 VM 首次运行并刷新屏幕...");
-      const runRes = await ble.runInstalledApp();
-      toaster.create({
-        title: runRes.refreshRequested
-          ? "每日课程表已部署并开始刷屏（约 15 秒），次日 00:00 自动切换"
-          : "每日课程表已部署到卡片应用槽",
-        type: "success",
-        duration: 4000,
-        closable: true,
-      });
-    } catch (err) {
-      toaster.create({
-        title: err instanceof Error ? err.message : String(err),
-        type: "error",
-        duration: 4500,
-        closable: true,
-      });
-    } finally {
-      setDeploying(false);
-      setBusyText("");
-      setDeployPct(0);
-    }
-  }
-
-  function handleDownloadBundle() {
-    const blob = new Blob([packed.bundle.slice()], { type: "application/octet-stream" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `inkapp-timetable-${activeScreen.id}.inkapp`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
   return (
     <Stack as="main" gap={{ base: "4", lg: "5" }}>
       {/* Top Card: Live 2-Day E-Paper Table Preview & Deploy */}
@@ -431,7 +366,7 @@ export function TimetableAppPage() {
                   </Heading>
                 </HStack>
                 <HStack gap="1.5">
-                  {canSendBle && state.flip180 && (
+                  {deploy.canSendBle && state.flip180 && (
                     <Badge size="xs" variant="subtle" colorPalette="orange" fontFamily="mono" rounded="sm">
                       设备 180° 翻转
                     </Badge>
@@ -442,38 +377,7 @@ export function TimetableAppPage() {
                 </HStack>
               </HStack>
 
-              <Flex
-                justify="center"
-                align="center"
-                py="5"
-                px="3"
-                rounded="md"
-                borderWidth="1px"
-                borderColor="border.card"
-                bg="bg.inset"
-                {...DOT_GRID_STYLES}
-              >
-                <Box
-                  p="2"
-                  rounded="md"
-                  bg="bg.surface"
-                  borderWidth="1px"
-                  borderColor="border.emphasized"
-                  shadow="sm"
-                  maxW="full"
-                >
-                  <canvas
-                    ref={canvasRef}
-                    className="epd-canvas"
-                    style={{
-                      width: `min(100%, ${Math.round(activeScreen.height * 1.55)}px)`,
-                      aspectRatio: `${activeScreen.height} / ${activeScreen.visibleW}`,
-                      display: "block",
-                      borderRadius: "2px",
-                    }}
-                  />
-                </Box>
-              </Flex>
+              <InkAppPreviewCanvas simResult={simResult} screen={activeScreen} landscape />
 
               <HStack gap="1.5">
                 <IconButton
@@ -571,94 +475,24 @@ export function TimetableAppPage() {
                 )}
               </SimpleGrid>
 
-              <SimpleGrid columns={3} gap="2" rounded="md" borderWidth="1px" borderColor="border.card" bg="bg.inset" p="2.5">
-                <Stack gap="0.5">
-                  <Text fontSize="10px" color="fg.subtle">
-                    包体大小
-                  </Text>
-                  <Text fontFamily="mono" fontSize="xs" fontWeight="semibold">
-                    {(packed.bundle.length / 1024).toFixed(2)} KB
-                  </Text>
-                </Stack>
-                <Stack gap="0.5">
-                  <Text fontSize="10px" color="fg.subtle">
-                    字节码 / 素材
-                  </Text>
-                  <Text fontFamily="mono" fontSize="xs" fontWeight="semibold">
-                    {packed.codeLen}B / {packed.assetCount}天
-                  </Text>
-                </Stack>
-                <Stack gap="0.5">
-                  <Text fontSize="10px" color="fg.subtle">
-                    VM 执行步数
-                  </Text>
-                  <Text fontFamily="mono" fontSize="xs" fontWeight="semibold">
-                    {simResult.stepsExecuted} 步
-                  </Text>
-                </Stack>
-              </SimpleGrid>
+              <InkAppStatsCard
+                packed={packed}
+                simResult={simResult}
+                tzOffsetMin={tzOffsetMin}
+                assetUnit="天"
+              />
 
-              <Text fontFamily="mono" fontSize="11px" color="fg.subtle">
-                预约下次自动翻页：{nextWakeLabel} · 占应用槽{" "}
-                {((packed.bundle.length / INKAPP_SLOT_MAX_BYTES) * 100).toFixed(1)}%
-              </Text>
-
-              {deploying && (
-                <Stack gap="1.5">
-                  <HStack justify="space-between" fontSize="xs" fontFamily="mono">
-                    <Text color="fg.muted">{busyText || "部署中..."}</Text>
-                    <Text fontWeight="bold">{deployPct}%</Text>
-                  </HStack>
-                  <Progress.Root value={deployPct} size="sm" colorPalette="red">
-                    <Progress.Track rounded="full">
-                      <Progress.Range />
-                    </Progress.Track>
-                  </Progress.Root>
-                </Stack>
-              )}
-
-              <HStack gap="2">
-                <Button
-                  flex="1"
-                  size="sm"
-                  rounded="md"
-                  fontFamily="mono"
-                  colorPalette="red"
-                  loading={deploying}
-                  loadingText="部署中"
-                  disabled={!canSendBle || deploying || uploading}
-                  onClick={() => void handleDeploy()}
-                >
-                  <Icon boxSize="14px">
-                    <LuUpload />
-                  </Icon>
-                  一键部署并运行
-                </Button>
-                <Button
-                  size="sm"
-                  rounded="md"
-                  fontFamily="mono"
-                  variant="outline"
-                  onClick={handleDownloadBundle}
-                  title="导出 .inkapp 二进制文件"
-                >
-                  <Icon boxSize="14px">
-                    <LuDownload />
-                  </Icon>
-                  导出
-                </Button>
-              </HStack>
-
-              {!canSendBle && (
-                <Alert.Root status="info" size="sm" rounded="md">
-                  <Alert.Indicator />
-                  <Alert.Title fontSize="xs">
-                    {isVirtualDevice
-                      ? "虚拟测试设备不支持写入真实 Flash，请连接真实 InkCard 设备后部署。"
-                      : "请先在顶部连接蓝牙设备，即可一键同步时钟并部署每日课程表。"}
-                  </Alert.Title>
-                </Alert.Root>
-              )}
+              <InkAppDeployActions
+                canSendBle={deploy.canSendBle}
+                isVirtualDevice={deploy.isVirtualDevice}
+                uploading={deploy.uploading}
+                deploying={deploy.deploying}
+                deployPct={deploy.deployPct}
+                busyText={deploy.busyText}
+                appLabel="每日课程表"
+                onDeploy={() => void deploy.deployBundle(packed.bundle, "每日课程表")}
+                onDownload={() => deploy.downloadBundle(packed.bundle, `inkapp-timetable-${activeScreen.id}.inkapp`)}
+              />
             </Stack>
           </SimpleGrid>
         </Card.Body>

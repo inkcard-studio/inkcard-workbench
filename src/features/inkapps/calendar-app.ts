@@ -6,7 +6,7 @@ import {
   emitDailyGuardPrologue,
   quantizeCanvasToBwr,
   truncateToWidth,
-} from "./helpers";
+} from "~/infra/inkapp/helpers";
 import {
   BytecodeBuilder,
   DATE_FIELD,
@@ -18,8 +18,8 @@ import {
   encode1bppRleAsset,
   encodeBwr2PlaneRleAsset,
   packInkAppBundle,
-} from "./isa";
-import type { InkAppAssetInput, PackedInkApp } from "./isa";
+} from "~/infra/inkapp/isa";
+import type { InkAppAssetInput, PackedInkApp } from "~/infra/inkapp/isa";
 
 export interface CalendarAppOptions {
   theme: "red" | "black";

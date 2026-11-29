@@ -16,8 +16,6 @@ import { useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import {
   LuArrowUpRight,
-  LuBookOpen,
-  LuCalendar,
   LuClock,
   LuCpu,
   LuFileUp,
@@ -29,29 +27,11 @@ import {
 import { Link } from "react-router";
 import { toaster } from "~/components/ui/toaster";
 import { useApp } from "~/features/app-state/use-app";
+import { INKAPP_REGISTRY } from "~/features/inkapps/registry";
 import type { InkAppSlotInfo } from "~/infra/ble/ble";
 import { validateInkAppBundle } from "~/infra/inkapp/helpers";
 import { simUnixToDate } from "~/infra/inkapp/simulator";
 import { DOT_GRID_STYLES } from "~/theme";
-
-const APP_CATALOG = [
-  {
-    id: "calendar",
-    to: "/apps/calendar",
-    icon: LuCalendar,
-    title: "自动翻页日历",
-    desc: "每日零点由芯片内部时钟自动唤醒重绘当月网格与今日高亮，支持竖屏/横屏。",
-    tag: '2.13" · 2.9"',
-  },
-  {
-    id: "timetable",
-    to: "/apps/timetable",
-    icon: LuBookOpen,
-    title: "每日课程表（今明两天）",
-    desc: "横屏双栏同屏展示今日课程与明日预告，每日零点自动切换并更新日期。",
-    tag: '横屏 · 2.13" / 2.9"',
-  },
-] as const;
 
 const APP_STATE_LABELS: Record<number, { label: string; color: string }> = {
   0: { label: "空槽位", color: "gray" },
@@ -261,7 +241,7 @@ export function AppsPage() {
           可用应用
         </Heading>
         <SimpleGrid columns={{ base: 1, sm: 2, lg: 3 }} gap={{ base: "3", md: "4" }}>
-          {APP_CATALOG.map((app) => {
+          {INKAPP_REGISTRY.map((app) => {
             const AppIconComp = app.icon;
             return (
               <Card.Root
