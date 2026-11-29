@@ -36,7 +36,6 @@ export function CalendarAppPage() {
   const { state, bleConnected, screenProfile } = useApp();
   const deploy = useInkAppDeploy();
 
-  const [theme, setTheme] = useState<"red" | "black">("red");
   const [orientation, setOrientation] = useState<Orientation>("portrait");
   const [footerText, setFooterText] = useState("INKCARD · 每日自动翻页");
   const [previewDate, setPreviewDate] = useState(() => todayIsoStr());
@@ -60,13 +59,13 @@ export function CalendarAppPage() {
   const packed = useMemo(
     () =>
       buildAutoCalendarApp({
-        theme,
+        theme: "red",
         footerText,
         screen: activeScreen,
         orientation,
         bitmapFontsReady: fontsReady,
       }),
-    [theme, footerText, activeScreen, orientation, fontsReady],
+    [footerText, activeScreen, orientation, fontsReady],
   );
 
   const simResult = useMemo(() => {
@@ -221,36 +220,6 @@ export function CalendarAppPage() {
                 onClick={() => setOrientation("landscape")}
               >
                 横屏（横放）
-              </Button>
-            </SimpleGrid>
-          </Stack>
-
-          <Stack gap="1.5">
-            <Text fontSize="xs" color="fg.muted">
-              主题配色
-            </Text>
-            <SimpleGrid columns={2} gap="2">
-              <Button
-                size="xs"
-                h="7"
-                rounded="md"
-                fontFamily="mono"
-                variant={theme === "red" ? "solid" : "outline"}
-                colorPalette={theme === "red" ? "red" : "gray"}
-                onClick={() => setTheme("red")}
-              >
-                经典朱红
-              </Button>
-              <Button
-                size="xs"
-                h="7"
-                rounded="md"
-                fontFamily="mono"
-                variant={theme === "black" ? "solid" : "outline"}
-                colorPalette={theme === "black" ? "red" : "gray"}
-                onClick={() => setTheme("black")}
-              >
-                极简纯黑
               </Button>
             </SimpleGrid>
           </Stack>

@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { LuBookOpen, LuCalendar } from "react-icons/lu";
+import { LuBookOpen, LuCalendar, LuHourglass } from "react-icons/lu";
 
 export interface InkAppMeta {
   id: string;
@@ -29,6 +29,15 @@ export const INKAPP_REGISTRY: readonly InkAppMeta[] = [
     shortTitle: "每日课程表",
     desc: "横屏三列表格同屏展示今日课程与明日预告，每日零点自动切换并更新日期。",
     tag: '横屏 · 2.13" / 2.9"',
+  },
+  {
+    id: "countdown",
+    to: "/apps/countdown",
+    icon: LuHourglass,
+    title: "倒数日 / 纪念日",
+    shortTitle: "倒数日 / 纪念日",
+    desc: "每日零点自动更新剩余或累计天数，支持目标进度条、到期当天全屏反色着重提醒。",
+    tag: '2.13" · 2.9"',
   },
 ];
 

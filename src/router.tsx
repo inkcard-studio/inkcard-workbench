@@ -2,6 +2,7 @@ import { Navigate, createHashRouter } from "react-router";
 import { RouteErrorBoundary } from "~/components/layout/error-boundary";
 import { RootLayout } from "~/components/layout/root-layout";
 import { CalendarAppPage } from "~/routes/apps/calendar";
+import { CountdownAppPage } from "~/routes/apps/countdown";
 import { AppsPage } from "~/routes/apps/route";
 import { TimetableAppPage } from "~/routes/apps/timetable";
 import { DevicePage } from "~/routes/device/route";
@@ -24,6 +25,7 @@ export const router = createHashRouter([
       { path: "apps", Component: AppsPage },
       { path: "apps/calendar", Component: CalendarAppPage },
       { path: "apps/timetable", Component: TimetableAppPage },
+      { path: "apps/countdown", Component: CountdownAppPage },
       { path: "device", Component: DevicePage },
       { path: "tools", Component: ToolsPage },
       { path: "tools/ota", Component: BleOtaPage },

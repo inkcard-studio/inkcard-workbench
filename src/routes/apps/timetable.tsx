@@ -149,7 +149,6 @@ export function TimetableAppPage() {
   const { state, bleConnected, screenProfile } = useApp();
   const deploy = useInkAppDeploy();
 
-  const [theme, setTheme] = useState<"red" | "black">("red");
   const [rows, setRows] = useState<EditableSlotRow[]>(() => loadSavedSlots());
   const [savedList, setSavedList] = useState<SavedTimetable[]>(() => loadSavedList());
   const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
@@ -199,12 +198,12 @@ export function TimetableAppPage() {
   const packed = useMemo(
     () =>
       buildTimetableApp({
-        theme,
+        theme: "red",
         slots,
         screen: activeScreen,
         bitmapFontsReady: fontsReady,
       }),
-    [theme, slots, activeScreen, fontsReady],
+    [slots, activeScreen, fontsReady],
   );
 
   const simResult = useMemo(() => {
@@ -416,64 +415,30 @@ export function TimetableAppPage() {
 
             {/* Right: Display Settings & Deploy */}
             <Stack gap="3.5">
-              <SimpleGrid columns={!bleConnected ? { base: 1, sm: 2 } : 1} gap="2.5">
+              {!bleConnected && (
                 <Stack gap="1">
                   <Text fontSize="xs" color="fg.muted">
-                    主题配色
+                    预览屏幕规格
                   </Text>
                   <HStack gap="1.5">
-                    <Button
-                      flex="1"
-                      size="xs"
-                      h="8"
-                      rounded="md"
-                      fontFamily="mono"
-                      variant={theme === "red" ? "solid" : "outline"}
-                      colorPalette={theme === "red" ? "red" : "gray"}
-                      onClick={() => setTheme("red")}
-                    >
-                      经典朱红
-                    </Button>
-                    <Button
-                      flex="1"
-                      size="xs"
-                      h="8"
-                      rounded="md"
-                      fontFamily="mono"
-                      variant={theme === "black" ? "solid" : "outline"}
-                      colorPalette={theme === "black" ? "red" : "gray"}
-                      onClick={() => setTheme("black")}
-                    >
-                      极简纯黑
-                    </Button>
+                    {(["213", "290"] as const).map((id) => (
+                      <Button
+                        key={id}
+                        flex="1"
+                        size="xs"
+                        h="8"
+                        rounded="md"
+                        fontFamily="mono"
+                        variant={manualScreenId === id ? "solid" : "outline"}
+                        colorPalette={manualScreenId === id ? "red" : "gray"}
+                        onClick={() => setManualScreenId(id)}
+                      >
+                        {SCREEN_PROFILES[id].shortLabel}
+                      </Button>
+                    ))}
                   </HStack>
                 </Stack>
-
-                {!bleConnected && (
-                  <Stack gap="1">
-                    <Text fontSize="xs" color="fg.muted">
-                      预览屏幕规格
-                    </Text>
-                    <HStack gap="1.5">
-                      {(["213", "290"] as const).map((id) => (
-                        <Button
-                          key={id}
-                          flex="1"
-                          size="xs"
-                          h="8"
-                          rounded="md"
-                          fontFamily="mono"
-                          variant={manualScreenId === id ? "solid" : "outline"}
-                          colorPalette={manualScreenId === id ? "red" : "gray"}
-                          onClick={() => setManualScreenId(id)}
-                        >
-                          {SCREEN_PROFILES[id].shortLabel}
-                        </Button>
-                      ))}
-                    </HStack>
-                  </Stack>
-                )}
-              </SimpleGrid>
+              )}
 
               <InkAppStatsCard
                 packed={packed}
@@ -757,7 +722,7 @@ export function TimetableAppPage() {
                               bg={cell.title ? "bg.surface" : "transparent"}
                               _hover={{ borderColor: "border.emphasized", bg: "bg.surface" }}
                               _focus={{ borderColor: "border.emphasized", bg: "bg.surface" }}
-                              color={cell.highlight && theme === "red" ? "red.fg" : undefined}
+                              color={cell.highlight ? "red.fg" : undefined}
                               fontWeight={cell.highlight ? "semibold" : undefined}
                               placeholder="—"
                               value={cell.title}

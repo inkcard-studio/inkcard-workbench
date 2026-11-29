@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildAutoCalendarApp } from "~/features/inkapps/calendar-app";
+import { buildCountdownApp } from "~/features/inkapps/countdown-app";
 import { DEFAULT_TIMETABLE_SLOTS, buildTimetableApp } from "~/features/inkapps/timetable-app";
 import { SCREEN_PROFILES } from "~/types";
 import { validateInkAppBundle } from "./helpers";
@@ -280,5 +281,55 @@ describe("InkApp bundler + simulator (Auto Calendar)", () => {
       tzOffsetMin: 480,
     });
     expect(sim.err).toBe(2);
+  });
+
+  it("switches countdown layout on due-today and overdue days automatically", () => {
+    const profile = SCREEN_PROFILES["213"];
+    const packed = buildCountdownApp({
+      mode: "countdown",
+      title: "项目上线",
+      targetDate: "2026-12-10",
+      startDate: "2026-11-10",
+      showProgress: true,
+      overdueStyle: "alert",
+      theme: "red",
+      orientation: "landscape",
+      screen: profile,
+    });
+    expect(validateInkAppBundle(packed.bundle).ok).toBe(true);
+    expect(packed.assetCount).toBe(13); // 3 backgrounds + 10 digits
+
+    const runOn = (y: number, m: number, d: number, persist?: Int32Array) =>
+      runInkVmSimulator({
+        bundle: packed.bundle,
+        visibleW: profile.visibleW,
+        hwW: profile.hwW,
+        height: profile.height,
+        unixTs: Math.floor(Date.UTC(y, m - 1, d, 4, 0, 0) / 1000), // 12:00 +08:00
+        tzOffsetMin: 480,
+        persist,
+      });
+
+    // 5 days before due -> normal countdown
+    const rBefore = runOn(2026, 12, 5);
+    expect(rBefore.err).toBe(0);
+    expect(rBefore.refreshRequested).toBe(true);
+    expect(rBefore.persist[0]).toBe(20261205);
+
+    // Due today -> switches to Asset 1 (full-bleed red alert in fallback)
+    const rDue = runOn(2026, 12, 10, rBefore.persist);
+    expect(rDue.err).toBe(0);
+    expect(rDue.refreshRequested).toBe(true);
+    expect(rDue.persist[0]).toBe(20261210);
+    // Due-today full-bleed red screen has much higher red coverage than normal screen
+    const dueRedBytes = rDue.fb.redPlane.reduce((acc, b) => acc + (b ? 1 : 0), 0);
+    const beforeRedBytes = rBefore.fb.redPlane.reduce((acc, b) => acc + (b ? 1 : 0), 0);
+    expect(dueRedBytes).toBeGreaterThan(beforeRedBytes);
+
+    // Overdue 3 days -> switches to Asset 2
+    const rOver = runOn(2026, 12, 13, rDue.persist);
+    expect(rOver.err).toBe(0);
+    expect(rOver.refreshRequested).toBe(true);
+    expect(rOver.persist[0]).toBe(20261213);
   });
 });
