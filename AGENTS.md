@@ -7,6 +7,7 @@
 ## 1. 版本号与部署规范
 
 - **严禁每次小改动或单个功能提交就递增 `package.json` 的 `version`**。
+- **功能提交与发版提交严格分离**：日常改动先做普通业务 commit（不混改 `package.json` 的 `version`）；需要发版时再单独使用 `pnpm version patch`（或 `minor` / `major`）自动更新版本号、生成独立发版 commit 并打 `v*` Tag，最后推送分支与 Tag。
 - 版本号仅在**阶段性发版、准备打 `v*` Tag 触发 GitHub Pages 部署**，或**用户明确要求升级版本**时统一调整。
 - GitHub Pages 部署由推送 `v*` Tag 或手动 `workflow_dispatch` 触发（参见 [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml)）。
 

@@ -1,105 +1,88 @@
-interface WebUpdateNoticeApi {
-  checkUpdate?: () => Promise<{ updated?: boolean; version?: string }>;
-  dismissUpdate?: () => void;
-}
+export type PwaUpdateCheckResult = "updated" | "latest" | "dev" | "unsupported" | "error";
 
-export type UpdateCheckResult = "updated" | "latest" | "dev" | "error";
+type ApplyUpdateFn = (reloadPage?: boolean) => Promise<void>;
 
-function getPluginApi(): WebUpdateNoticeApi | undefined {
-  return Reflect.get(window, "pluginWebUpdateNotice_") as WebUpdateNoticeApi | undefined;
-}
+let swRegistration: ServiceWorkerRegistration | null = null;
+let applyUpdateFn: ApplyUpdateFn | null = null;
 
-export function dismissWebUpdateNotice(): void {
-  getPluginApi()?.dismissUpdate?.();
+export function bindPwaUpdater(reg: ServiceWorkerRegistration | null, updater: ApplyUpdateFn): void {
+  if (reg) {
+    swRegistration = reg;
+  }
+  applyUpdateFn = updater;
 }
 
 /**
- * Trigger Service Worker update check and wait briefly for any waiting worker
- * to take control before reloading, preventing stale cached HTML/JS after deploy.
+ * Activate the waiting Service Worker and reload the page.
+ * Guaranteed to serve the freshly precached version on the first reload.
  */
-export async function reloadWithFreshSw(): Promise<void> {
-  if ("serviceWorker" in navigator) {
-    try {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg) {
-        await Promise.race([
-          reg.update(),
-          new Promise<void>((resolve) => {
-            window.setTimeout(resolve, 2500);
-          }),
-        ]);
-
-        const worker = reg.waiting ?? reg.installing;
-        if (worker) {
-          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- ServiceWorker.postMessage takes no targetOrigin
-          worker.postMessage({ type: "SKIP_WAITING" });
-          await new Promise<void>((resolve) => {
-            let done = false;
-            const finish = () => {
-              if (done) return;
-              done = true;
-              resolve();
-            };
-            navigator.serviceWorker.addEventListener("controllerchange", finish, { once: true });
-            window.setTimeout(finish, 1500);
-          });
-        }
-      }
-    } catch {
-      // Fall through to normal reload if offline or SW unavailable
-    }
+export async function applyPwaUpdate(): Promise<void> {
+  if (applyUpdateFn) {
+    await applyUpdateFn(true);
+    return;
   }
   window.location.reload();
 }
 
+function waitForWorkerInstalled(worker: ServiceWorker, timeoutMs = 15000): Promise<boolean> {
+  if (worker.state === "installed") return Promise.resolve(true);
+  if (worker.state === "redundant") return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      worker.removeEventListener("statechange", onStateChange);
+      window.clearTimeout(timer);
+      resolve(ok);
+    };
+    const onStateChange = () => {
+      if (worker.state === "installed") done(true);
+      else if (worker.state === "redundant" || worker.state === "activated") done(false);
+    };
+    const timer = window.setTimeout(() => done(false), timeoutMs);
+    worker.addEventListener("statechange", onStateChange);
+  });
+}
+
 /**
- * Actively check for a newer deployed build by querying both the web-update-notice
- * version manifest and the browser's Service Worker registration.
+ * Actively trigger Service Worker update check and wait for any newly discovered
+ * worker to finish precaching before reporting "updated".
  */
-export async function checkForWebUpdate(): Promise<UpdateCheckResult> {
+export async function checkForPwaUpdate(): Promise<PwaUpdateCheckResult> {
   if (import.meta.env.DEV) {
     return "dev";
   }
+  if (!("serviceWorker" in navigator)) {
+    return "unsupported";
+  }
 
-  let swHasUpdate = false;
-  let pluginHasUpdate = false;
-  let anySucceeded = false;
+  try {
+    const reg = swRegistration ?? (await navigator.serviceWorker.getRegistration()) ?? null;
+    if (!reg) {
+      return "unsupported";
+    }
+    swRegistration = reg;
 
-  const swTask = (async () => {
-    if (!("serviceWorker" in navigator)) return;
-    const reg = await navigator.serviceWorker.getRegistration();
-    if (!reg) return;
+    if (reg.waiting) {
+      return "updated";
+    }
+
     await reg.update();
-    anySucceeded = true;
-    if (reg.waiting || reg.installing) {
-      swHasUpdate = true;
-    }
-  })();
 
-  const pluginTask = (async () => {
-    const api = getPluginApi();
-    if (api?.checkUpdate) {
-      const res = await api.checkUpdate();
-      anySucceeded = true;
-      if (res?.updated) {
-        pluginHasUpdate = true;
+    if (reg.waiting) {
+      return "updated";
+    }
+
+    if (reg.installing) {
+      const installed = await waitForWorkerInstalled(reg.installing);
+      if (installed && (reg.waiting || navigator.serviceWorker.controller)) {
+        return "updated";
       }
-      return;
     }
-    // Fallback direct check if plugin script isn't loaded
-    const resp = await fetch(`./pluginWebUpdateNotice/web_version_by_plugin.json?t=${Date.now()}`, {
-      cache: "no-store",
-    });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    anySucceeded = true;
-  })();
 
-  const results = await Promise.allSettled([swTask, pluginTask]);
-  if (swHasUpdate || pluginHasUpdate) {
-    return "updated";
-  }
-  if (anySucceeded || results.some((r) => r.status === "fulfilled")) {
     return "latest";
+  } catch {
+    return "error";
   }
-  return "error";
 }

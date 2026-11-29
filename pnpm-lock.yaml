@@ -54,9 +54,6 @@ importers:
       '@babel/core':
         specifier: ^8.1.3
         version: 8.1.3
-      '@plugin-web-update-notification/vite':
-        specifier: ^2.2.0
-        version: 2.2.0(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))
       '@rolldown/plugin-babel':
         specifier: ^0.3.2
         version: 0.3.2(@babel/core@8.1.3)(@babel/runtime@7.29.15)(rolldown@1.3.4)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))
@@ -892,14 +889,6 @@ packages:
   '@pandacss/is-valid-prop@1.12.3':
     resolution: {integrity: sha512-a8JnfG8kEauC2Ln+9QM1jy2yx3QS9Y5sM3Iwtz2eDJqxeuGdI+7T3lkuJowMIC+DihcTZT54kQqBtxsRon8eyg==}
     engines: {node: '>=20'}
-
-  '@plugin-web-update-notification/core@2.2.0':
-    resolution: {integrity: sha512-/ixRT/bMNwOh9tJSVqOfgLamngCTkCGUigLmrPPQblxpBIQKjDgA+ZT8NpyCohcNfJDVVfWUEFu3N7yN9XmmdA==}
-
-  '@plugin-web-update-notification/vite@2.2.0':
-    resolution: {integrity: sha512-p85O3lW5pLIRSkm0IhJBJ6n/aNanuAdp1EgKVF/ab/W/Nsxe1qKlqkrSK469yBHTzTWuE7aYJ+HWALagcXE+gw==}
-    peerDependencies:
-      vite: ^8.0.0 || ^7.0.0 || ^6.0.0 || ^5.0.0 || ^4.0.0 || ^3.0.0
 
   '@remix-run/route-pattern@0.22.1':
     resolution: {integrity: sha512-czdGJWh09Lapvcqt7Vb09KlrU2PhRJ8xQaI+AItTuD9aDJ5MAgxnS38lnys6Ll+6RJEqPiaUqTwIQhVLwFvv+w==}
@@ -3990,13 +3979,6 @@ snapshots:
     optional: true
 
   '@pandacss/is-valid-prop@1.12.3': {}
-
-  '@plugin-web-update-notification/core@2.2.0': {}
-
-  '@plugin-web-update-notification/vite@2.2.0(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))':
-    dependencies:
-      '@plugin-web-update-notification/core': 2.2.0
-      vite: 8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)
 
   '@remix-run/route-pattern@0.22.1': {}
 

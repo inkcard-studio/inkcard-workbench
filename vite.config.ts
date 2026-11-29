@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { webUpdateNotice } from "@plugin-web-update-notification/vite";
 import babel from "@rolldown/plugin-babel";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -36,13 +35,8 @@ export default defineConfig({
     },
     react(), //
     babel({ presets: [reactCompilerPreset()] }),
-    webUpdateNotice({
-      hiddenDefaultNotification: true,
-      checkInterval: 3 * 60 * 1000,
-      checkOnWindowFocus: true,
-    }),
     VitePWA({
-      registerType: "autoUpdate",
+      registerType: "prompt",
       manifestFilename: "manifest.json",
       includeAssets: [
         "icon.svg",

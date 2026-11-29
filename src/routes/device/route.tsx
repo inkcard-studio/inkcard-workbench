@@ -18,9 +18,10 @@ import { LuCheck, LuCopy, LuMonitor, LuMoon, LuPencil, LuRefreshCw, LuSun, LuTra
 import { DeviceAliasDialog } from "~/components/device-alias-dialog";
 import { SocialLinks } from "~/components/social-links";
 import { toaster } from "~/components/ui/toaster";
+import { PWA_UPDATE_TOAST_ID } from "~/components/web-update-notice";
 import { formatDeviceWithRaw } from "~/features/app-state/device-aliases";
 import { useApp } from "~/features/app-state/use-app";
-import { checkForWebUpdate, reloadWithFreshSw } from "~/infra/pwa/update";
+import { applyPwaUpdate, checkForPwaUpdate } from "~/infra/pwa/update";
 
 const SHOW_DEV_ACTIONS = import.meta.env.DEV;
 
@@ -75,13 +76,13 @@ export function DevicePage() {
     if (checkingUpdate) return;
     setCheckingUpdate(true);
     try {
-      const result = await checkForWebUpdate();
+      const result = await checkForPwaUpdate();
       if (result === "updated") {
         toaster.create({
-          id: "inkcard-web-update-notice",
+          id: PWA_UPDATE_TOAST_ID,
           type: "info",
           title: "发现新版本",
-          description: "已检测到最新构建，点击立即刷新并启用新版本",
+          description: "新版本资源已下载完成，点击刷新即可立即启用",
           duration: Infinity,
           closable: true,
           action: {
@@ -96,7 +97,7 @@ export function DevicePage() {
                 });
                 return;
               }
-              void reloadWithFreshSw();
+              void applyPwaUpdate();
             },
           },
         });
@@ -105,6 +106,13 @@ export function DevicePage() {
           title: `当前为本地开发模式（v${__APP_VERSION__}）`,
           type: "info",
           duration: 2400,
+          closable: true,
+        });
+      } else if (result === "unsupported") {
+        toaster.create({
+          title: "当前浏览器环境未启用 Service Worker 离线更新",
+          type: "info",
+          duration: 2600,
           closable: true,
         });
       } else if (result === "latest") {
