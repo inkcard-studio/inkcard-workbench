@@ -1,5 +1,7 @@
 export const TELINK_OTA_SERVICE = "00010203-0405-0607-0809-0a0b0c0d1912";
 export const TELINK_OTA_CHAR = "00010203-0405-0607-0809-0a0b0c0d2b12";
+export const INKCARD_INFO_SERVICE = "0000fe01-0000-1000-8000-00805f9b34fb";
+export const INKCARD_INFO_CHAR = "0000fe02-0000-1000-8000-00805f9b34fb";
 export const TELINK_MAGIC_HEX = "4b4e4c54"; // "KNLT" (0x544c4e4b LE)
 
 export function decimalToHex4(d: number): string {
@@ -102,7 +104,7 @@ export function buildOtaDeviceOptions(
     acceptAllDevices?: boolean;
     filters?: Array<{ namePrefix: string }>;
   } = {
-    optionalServices: [TELINK_OTA_SERVICE],
+    optionalServices: [TELINK_OTA_SERVICE, INKCARD_INFO_SERVICE],
   };
   const trimmed = namePrefix.trim();
   if (trimmed) {

@@ -23,6 +23,8 @@ import { toaster } from "~/components/ui/toaster";
 import { formatDeviceWithRaw } from "~/features/app-state/device-aliases";
 import { useApp } from "~/features/app-state/use-app";
 import {
+  INKCARD_INFO_CHAR,
+  INKCARD_INFO_SERVICE,
   TELINK_OTA_CHAR,
   TELINK_OTA_SERVICE,
   buildOtaBlockHex,
@@ -32,23 +34,95 @@ import {
   parseTelinkFirmware,
 } from "~/infra/tools/ota";
 
-interface OtaGattChar {
+interface OtaGattChar extends EventTarget {
+  value?: DataView;
   properties?: { write?: boolean; writeWithoutResponse?: boolean };
   readValue(): Promise<DataView>;
+  startNotifications?(): Promise<OtaGattChar>;
+  stopNotifications?(): Promise<OtaGattChar>;
   writeValueWithoutResponse?(value: BufferSource): Promise<void>;
   writeValueWithResponse?(value: BufferSource): Promise<void>;
   writeValue?(value: BufferSource): Promise<void>;
+}
+
+interface OtaGattServer {
+  getPrimaryService(uuid: string): Promise<{ getCharacteristic(uuid: string): Promise<OtaGattChar> }>;
 }
 
 interface OtaDevice extends EventTarget {
   name?: string;
   gatt?: {
     connected: boolean;
-    connect(): Promise<{
-      getPrimaryService(uuid: string): Promise<{ getCharacteristic(uuid: string): Promise<OtaGattChar> }>;
-    }>;
+    connect(): Promise<OtaGattServer>;
     disconnect(): void;
   };
+}
+
+interface DetectedDeviceInfo {
+  fwVersion: string;
+  resolution: string | null;
+  batteryMv: number;
+}
+
+async function probeInkCardInfo(server: OtaGattServer): Promise<DetectedDeviceInfo | null> {
+  let infoChar: OtaGattChar | null = null;
+  try {
+    const svc = await server.getPrimaryService(INKCARD_INFO_SERVICE);
+    infoChar = await svc.getCharacteristic(INKCARD_INFO_CHAR);
+  } catch {
+    return null;
+  }
+
+  return new Promise<DetectedDeviceInfo | null>((resolve) => {
+    let settled = false;
+    const ch = infoChar;
+    const finish = (info: DetectedDeviceInfo | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      ch?.removeEventListener("characteristicvaluechanged", onNotify);
+      void ch?.stopNotifications?.().catch(() => undefined);
+      resolve(info);
+    };
+
+    const onNotify = (ev: Event) => {
+      const target = ev.target as OtaGattChar | null;
+      const v = target?.value ?? ch?.value;
+      if (!v || v.byteLength < 7) return;
+      const b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+      if (b[0] !== 0x85) return;
+      const fwVersion = b.length >= 12 ? `v${b[1]}.${b[2]}.${b[11]}` : `v${b[1]}.${b[2]}`;
+      const batteryMv = b[4] | (b[5] << 8);
+      const w = b.length >= 11 ? b[7] | (b[8] << 8) : 0;
+      const h = b.length >= 11 ? b[9] | (b[10] << 8) : 0;
+      finish({
+        fwVersion,
+        resolution: w > 0 && h > 0 ? `${w}×${h}` : null,
+        batteryMv,
+      });
+    };
+
+    const timer = window.setTimeout(() => finish(null), 1500);
+
+    void (async () => {
+      try {
+        ch?.addEventListener("characteristicvaluechanged", onNotify);
+        await ch?.startNotifications?.();
+        const cmd = new Uint8Array([0x04]);
+        if (ch?.writeValueWithoutResponse) {
+          await ch.writeValueWithoutResponse(cmd);
+        } else if (ch?.writeValueWithResponse) {
+          await ch.writeValueWithResponse(cmd);
+        } else if (ch?.writeValue) {
+          await ch.writeValue(cmd);
+        } else {
+          finish(null);
+        }
+      } catch {
+        finish(null);
+      }
+    })();
+  });
 }
 
 interface NavWithBt extends Navigator {
@@ -69,6 +143,8 @@ export function BleOtaPage() {
   const [connecting, setConnecting] = useState(false);
   const [hasDevice, setHasDevice] = useState(false);
   const [deviceName, setDeviceName] = useState("");
+  const [deviceInfo, setDeviceInfo] = useState<DetectedDeviceInfo | null>(null);
+  const [probingInfo, setProbingInfo] = useState(false);
   const [status, setStatus] = useState("等待连接 Telink BLE 设备");
   const [progress, setProgress] = useState(0);
   const [flashing, setFlashing] = useState(false);
@@ -132,6 +208,7 @@ export function BleOtaPage() {
 
   async function doConnect(dev: OtaDevice) {
     setStatus("正在连接 GATT...");
+    setDeviceInfo(null);
     const server = await dev.gatt!.connect();
     const svc = await server.getPrimaryService(TELINK_OTA_SERVICE);
     const ch = await svc.getCharacteristic(TELINK_OTA_CHAR);
@@ -140,6 +217,19 @@ export function BleOtaPage() {
     setDeviceName(dev.name || "Telink Device");
     setStatus("已连接，请选择 .bin 固件开始升级");
     addLog(`已连接 ${dev.name || "设备"}，找到 OTA 服务`);
+
+    setProbingInfo(true);
+    try {
+      const info = await probeInkCardInfo(server);
+      if (info) {
+        setDeviceInfo(info);
+        addLog(
+          `当前固件 ${info.fwVersion}${info.resolution ? ` · ${info.resolution}` : ""}${info.batteryMv > 0 ? ` · ${(info.batteryMv / 1000).toFixed(2)}V` : ""}`,
+        );
+      }
+    } finally {
+      setProbingInfo(false);
+    }
   }
 
   async function handleConnect() {
@@ -162,6 +252,7 @@ export function BleOtaPage() {
       dev.addEventListener("gattserverdisconnected", () => {
         charRef.current = null;
         setConnected(false);
+        setDeviceInfo(null);
         setFlashing(false);
         addLog("设备已断开连接");
       });
@@ -305,6 +396,49 @@ export function BleOtaPage() {
                     : "未连接"}
               </Badge>
             </Flex>
+
+            {connected && (
+              <HStack
+                justify="space-between"
+                gap="2"
+                flexWrap="wrap"
+                rounded="md"
+                borderWidth="1px"
+                borderColor="border.card"
+                bg="bg.inset"
+                px="3"
+                py="2"
+              >
+                <Text fontSize="xs" color="fg.muted">
+                  当前固件信息
+                </Text>
+                {probingInfo ? (
+                  <Text fontFamily="mono" fontSize="xs" color="fg.subtle">
+                    读取中…
+                  </Text>
+                ) : deviceInfo ? (
+                  <HStack gap="1.5" flexWrap="wrap">
+                    <Badge size="xs" variant="subtle" colorPalette="blue" fontFamily="mono" rounded="sm">
+                      FW {deviceInfo.fwVersion}
+                    </Badge>
+                    {deviceInfo.resolution && (
+                      <Badge size="xs" variant="outline" fontFamily="mono" rounded="sm">
+                        {deviceInfo.resolution}
+                      </Badge>
+                    )}
+                    {deviceInfo.batteryMv > 0 && (
+                      <Badge size="xs" variant="outline" fontFamily="mono" rounded="sm">
+                        {(deviceInfo.batteryMv / 1000).toFixed(2)}V
+                      </Badge>
+                    )}
+                  </HStack>
+                ) : (
+                  <Text fontFamily="mono" fontSize="11px" color="fg.subtle">
+                    未检测到 InkCard 固件版本（可能为原厂/三方固件）
+                  </Text>
+                )}
+              </HStack>
+            )}
 
             <Stack gap="2.5" rounded="md" borderWidth="1px" borderColor="border.card" bg="bg.inset" p="3">
               <Input
