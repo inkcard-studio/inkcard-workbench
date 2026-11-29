@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { SCREEN_PROFILES } from "~/types";
 import { buildAutoCalendarApp } from "./calendar-app";
-import { INKAPP_FLAG_LANDSCAPE, INKAPP_FORMAT_VER, INKAPP_HEADER_SIZE, INKAPP_MAGIC, calcCrc32 } from "./isa";
+import { validateInkAppBundle } from "./helpers";
+import {
+  BytecodeBuilder,
+  INKAPP_FLAG_LANDSCAPE,
+  INKAPP_FORMAT_VER,
+  INKAPP_HEADER_SIZE,
+  INKAPP_MAGIC,
+  OP,
+  SYSCALL,
+  calcCrc32,
+  packInkAppBundle,
+} from "./isa";
 import { runInkVmSimulator, simUnixToDate } from "./simulator";
 import { DEFAULT_TIMETABLE_SLOTS, buildTimetableApp } from "./timetable-app";
 
@@ -190,5 +201,84 @@ describe("InkApp bundler + simulator (Auto Calendar)", () => {
     expect(r3.err).toBe(0);
     expect(r3.refreshRequested).toBe(true);
     expect(r3.persist[0]).toBe(20261130);
+  });
+
+  it("handles leap year, year rollover, and strict black theme with zero red ink", () => {
+    const profile = SCREEN_PROFILES["213"];
+    const packed = buildAutoCalendarApp({
+      theme: "black",
+      footerText: "BLACK THEME",
+      screen: profile,
+      orientation: "landscape",
+    });
+
+    // 2024-02-29 12:00 +08:00 -> next midnight is 2024-03-01 00:00:05 +08:00
+    const leapTs = Math.floor(Date.UTC(2024, 1, 29, 4, 0, 0) / 1000);
+    const rLeap = runInkVmSimulator({
+      bundle: packed.bundle,
+      visibleW: profile.visibleW,
+      hwW: profile.hwW,
+      height: profile.height,
+      unixTs: leapTs,
+      tzOffsetMin: 480,
+    });
+    expect(rLeap.err).toBe(0);
+    expect(rLeap.persist[0]).toBe(20240229);
+    // Strict black theme should have zero red pixels
+    expect(rLeap.fb.redPlane.some((b) => b !== 0)).toBe(false);
+    const afterLeap = simUnixToDate(rLeap.nextWakeTs, 480);
+    expect(afterLeap.year).toBe(2024);
+    expect(afterLeap.month).toBe(3);
+    expect(afterLeap.day).toBe(1);
+
+    // 2026-12-31 23:50 +08:00 -> next midnight is 2027-01-01 00:00:05 +08:00
+    const nyeTs = Math.floor(Date.UTC(2026, 11, 31, 15, 50, 0) / 1000);
+    const rNye = runInkVmSimulator({
+      bundle: packed.bundle,
+      visibleW: profile.visibleW,
+      hwW: profile.hwW,
+      height: profile.height,
+      unixTs: nyeTs,
+      tzOffsetMin: 480,
+    });
+    const newYear = simUnixToDate(rNye.nextWakeTs, 480);
+    expect(newYear.year).toBe(2027);
+    expect(newYear.month).toBe(1);
+    expect(newYear.day).toBe(1);
+  });
+
+  it("validates bundle integrity and catches simulator stack overflow on syscalls", () => {
+    const profile = SCREEN_PROFILES["213"];
+    const packed = buildTimetableApp({
+      theme: "black",
+      slots: [],
+      screen: profile,
+    });
+    expect(validateInkAppBundle(packed.bundle).ok).toBe(true);
+
+    // Corrupt a payload byte -> CRC mismatch
+    const corrupted = packed.bundle.slice();
+    corrupted[corrupted.length - 1] ^= 0xff;
+    const badCheck = validateInkAppBundle(corrupted);
+    expect(badCheck.ok).toBe(false);
+
+    // Push 64 values then call SYS_UNIX_TIME -> stack overflow (err === 2)
+    const b = new BytecodeBuilder();
+    for (let i = 0; i < 64; i++) b.i8(1);
+    b.sys(SYSCALL.SYS_UNIX_TIME).op(OP.HALT);
+    const overflowBundle = packInkAppBundle({
+      appVer: 1,
+      bytecode: b.build(),
+      assets: [],
+    }).bundle;
+    const sim = runInkVmSimulator({
+      bundle: overflowBundle,
+      visibleW: profile.visibleW,
+      hwW: profile.hwW,
+      height: profile.height,
+      unixTs: 1795924800,
+      tzOffsetMin: 480,
+    });
+    expect(sim.err).toBe(2);
   });
 });

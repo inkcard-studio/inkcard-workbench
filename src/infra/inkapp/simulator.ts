@@ -1,6 +1,7 @@
 import {
   ASSET_FORMAT,
   INKAPP_ASSET_ENTRY_SIZE,
+  INKAPP_FLAG_FLIP180,
   INKAPP_FLAG_LANDSCAPE,
   INKAPP_FORMAT_VER,
   INKAPP_HEADER_SIZE,
@@ -345,6 +346,40 @@ function blitAsset(
   return 11;
 }
 
+function gfxFlip180(fb: SimFramebuffer): void {
+  const rowBytes = fb.hwW >> 3;
+  const w = fb.visibleW;
+  const h = fb.height;
+  const total = w * h;
+  const half = Math.floor(total / 2);
+
+  const getBit = (plane: Uint8Array, x: number, y: number): number =>
+    plane[y * rowBytes + (x >> 3)] & (0x80 >> (x & 7)) ? 1 : 0;
+  const setBit = (plane: Uint8Array, x: number, y: number, v: number): void => {
+    const idx = y * rowBytes + (x >> 3);
+    const mask = 0x80 >> (x & 7);
+    if (v) plane[idx] |= mask;
+    else plane[idx] &= ~mask;
+  };
+
+  for (let i = 0; i < half; i++) {
+    const y0 = Math.floor(i / w);
+    const x0 = i % w;
+    const y1 = h - 1 - y0;
+    const x1 = w - 1 - x0;
+
+    const bw0 = getBit(fb.bwPlane, x0, y0);
+    const bw1 = getBit(fb.bwPlane, x1, y1);
+    setBit(fb.bwPlane, x0, y0, bw1);
+    setBit(fb.bwPlane, x1, y1, bw0);
+
+    const r0 = getBit(fb.redPlane, x0, y0);
+    const r1 = getBit(fb.redPlane, x1, y1);
+    setBit(fb.redPlane, x0, y0, r1);
+    setBit(fb.redPlane, x1, y1, r0);
+  }
+}
+
 export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
   const { bundle, visibleW, hwW, height, unixTs, tzOffsetMin, timeValid = true, vbatMv = 3020 } = opts;
   const planeBytes = (hwW >> 3) * height;
@@ -377,10 +412,19 @@ export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
     magic !== INKAPP_MAGIC ||
     fmtVer !== INKAPP_FORMAT_VER ||
     totalLen !== bundle.length ||
+    codeOffset < INKAPP_HEADER_SIZE ||
+    codeOffset > totalLen ||
+    codeLen > totalLen - codeOffset ||
+    (assetCount > 0 &&
+      (assetOffset < INKAPP_HEADER_SIZE ||
+        assetOffset > totalLen ||
+        assetCount * INKAPP_ASSET_ENTRY_SIZE > totalLen - assetOffset)) ||
     calcCrc32(bundle.subarray(INKAPP_HEADER_SIZE)) !== payloadCrc
   ) {
     return { err: 10, fb, refreshRequested: false, wakeUpdated: false, nextWakeTs: 0, stepsExecuted: 0, persist };
   }
+
+  const flip180 = (flags & INKAPP_FLAG_FLIP180) !== 0;
 
   const code = bundle.subarray(codeOffset, codeOffset + codeLen);
   const stack = new Int32Array(INKVM_STACK_SIZE);
@@ -405,6 +449,13 @@ export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
     return stack[--sp];
   };
 
+  const finishOk = (): SimRunResult => {
+    if (refreshRequested && flip180) {
+      gfxFlip180(fb);
+    }
+    return { err: 0, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+  };
+
   while (pc < codeLen) {
     if (steps >= INKVM_MAX_STEPS) {
       return { err: 1, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
@@ -414,7 +465,7 @@ export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
 
     switch (op) {
       case OP.HALT:
-        return { err: 0, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+        return finishOk();
       case OP.PUSH_I8: {
         if (pc >= codeLen) return { err: 5, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
         const v = (code[pc++] << 24) >> 24;
@@ -565,7 +616,7 @@ export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
         break;
       }
       case OP.RET:
-        if (csp === 0) return { err: 0, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+        if (csp === 0) return finishOk();
         pc = callStack[--csp];
         break;
       case OP.SYSCALL: {
@@ -573,17 +624,20 @@ export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
         const id = code[pc++];
         switch (id) {
           case SYSCALL.SYS_UNIX_TIME:
-            push(timeValid ? unixTs | 0 : 0);
+            if (!push(timeValid ? unixTs | 0 : 0))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
             break;
           case SYSCALL.SYS_TZ_OFFSET:
-            push(tzOffsetMin);
+            if (!push(tzOffsetMin))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
             break;
           case SYSCALL.SYS_DATE_FIELD: {
             const field = pop();
             if (field === null)
               return { err: 3, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
             if (!timeValid) {
-              push(0);
+              if (!push(0))
+                return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
               break;
             }
             if (!cachedDate) cachedDate = simUnixToDate(unixTs, tzOffsetMin);
@@ -598,17 +652,21 @@ export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
               cachedDate.daysInMonth,
               cachedDate.firstWday,
             ];
-            push(map[field] ?? 0);
+            if (!push(map[field] ?? 0))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
             break;
           }
           case SYSCALL.SYS_VBAT_MV:
-            push(vbatMv);
+            if (!push(vbatMv))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
             break;
           case SYSCALL.SYS_SCREEN_W:
-            push(fb.landscape ? fb.height : fb.visibleW);
+            if (!push(fb.landscape ? fb.height : fb.visibleW))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
             break;
           case SYSCALL.SYS_SCREEN_H:
-            push(fb.landscape ? fb.visibleW : fb.height);
+            if (!push(fb.landscape ? fb.visibleW : fb.height))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
             break;
           case SYSCALL.SYS_SCHEDULE_WAKE: {
             const ts = pop();
@@ -621,14 +679,16 @@ export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
           case SYSCALL.SYS_WAKE_NEXT_MIDNIGHT: {
             wakeUpdated = true;
             nextWakeTs = timeValid ? simNextMidnightUtc(unixTs, tzOffsetMin) : 0;
-            push(nextWakeTs | 0);
+            if (!push(nextWakeTs | 0))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
             break;
           }
           case SYSCALL.SYS_PERSIST_GET: {
             const idx = pop();
             if (idx === null)
               return { err: 3, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
-            push(idx >= 0 && idx < INKVM_PERSIST_SLOTS ? persist[idx] : 0);
+            if (!push(idx >= 0 && idx < INKVM_PERSIST_SLOTS ? persist[idx] : 0))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
             break;
           }
           case SYSCALL.SYS_PERSIST_SET: {
@@ -734,7 +794,7 @@ export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
     }
   }
 
-  return { err: 0, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+  return finishOk();
 }
 
 export function renderSimFbToCanvas(fb: SimFramebuffer, canvas: HTMLCanvasElement): void {

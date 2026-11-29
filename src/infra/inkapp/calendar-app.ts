@@ -2,6 +2,12 @@ import { centeredBaselineY } from "~/features/cards/helpers";
 import { drawCondensedDigitsCentered, pixelFont, renderWithBitmapFont } from "~/infra/canvas/canvas";
 import type { Orientation, ScreenProfile } from "~/types";
 import {
+  emitDailyGuardEpilogue,
+  emitDailyGuardPrologue,
+  quantizeCanvasToBwr,
+  truncateToWidth,
+} from "./helpers";
+import {
   BytecodeBuilder,
   DATE_FIELD,
   INKAPP_FLAG_FLIP180,
@@ -128,37 +134,6 @@ function getLayoutMetrics(screen: ScreenProfile, orientation: Orientation): Cale
   };
 }
 
-function quantizeCanvasToBwr(canvas: HTMLCanvasElement, strideW: number, height: number): {
-  bwPlane: Uint8Array;
-  redPlane: Uint8Array;
-} {
-  const rowBytes = (strideW + 7) >> 3;
-  const planeBytes = rowBytes * height;
-  const bwPlane = new Uint8Array(planeBytes);
-  const redPlane = new Uint8Array(planeBytes);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return { bwPlane, redPlane };
-  const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  const visW = Math.min(canvas.width, strideW);
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < visW; x++) {
-      const p = (y * canvas.width + x) * 4;
-      const r = img[p];
-      const g = img[p + 1];
-      const b = img[p + 2];
-      const idx = y * rowBytes + (x >> 3);
-      const mask = 0x80 >> (x & 7);
-      if (r > 140 && r - g > 55 && r - b > 55) {
-        redPlane[idx] |= mask;
-      } else if (0.299 * r + 0.587 * g + 0.114 * b < 150) {
-        bwPlane[idx] |= mask;
-      }
-    }
-  }
-  return { bwPlane, redPlane };
-}
-
 function rasterizeBitmapText1bpp(text: string, width: number, height: number, fontPx: number): Uint8Array {
   const rowBytes = (width + 7) >> 3;
   const out = new Uint8Array(rowBytes * height);
@@ -270,13 +245,15 @@ function buildBackgroundAsset(opts: CalendarAppOptions, m: CalendarLayoutMetrics
     return encodeBwr2PlaneRleAsset(assetW, assetH, new Uint8Array(planeBytes), new Uint8Array(planeBytes));
   }
 
+  const accentHex = theme === "red" ? "#C8232C" : "#111111";
+
   // White background
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(0, 0, m.logicalW, m.logicalH);
 
   if (m.landscape) {
     // Left solid accent panel
-    ctx.fillStyle = theme === "red" ? "#C8232C" : "#111111";
+    ctx.fillStyle = accentHex;
     ctx.fillRect(0, 0, m.leftW, m.logicalH);
 
     renderWithBitmapFont(ctx, (rctx) => {
@@ -286,7 +263,7 @@ function buildBackgroundAsset(opts: CalendarAppOptions, m: CalendarLayoutMetrics
       rctx.textBaseline = "alphabetic";
       const wdayHeaderBaseY = centeredBaselineY(2, m.gridY - 3, 10);
       for (let i = 0; i < 7; i++) {
-        rctx.fillStyle = i === 0 || i === 6 ? "#C8232C" : "#111111";
+        rctx.fillStyle = i === 0 || i === 6 ? accentHex : "#111111";
         const cx = m.gridX + i * m.colW + Math.floor((m.colW - 2) / 2);
         rctx.fillText(WEEK_HEADERS[i], cx, wdayHeaderBaseY);
       }
@@ -303,11 +280,12 @@ function buildBackgroundAsset(opts: CalendarAppOptions, m: CalendarLayoutMetrics
       rctx.textAlign = "center";
       rctx.textBaseline = "alphabetic";
       const rightCenterX = m.leftW + Math.floor((m.logicalW - m.leftW) / 2);
-      rctx.fillText(label.slice(0, 22), rightCenterX, centeredBaselineY(m.footerY - 1, m.logicalH - 1, 10));
+      const maxFooterW = m.logicalW - m.leftW - 10;
+      rctx.fillText(truncateToWidth(rctx, label, maxFooterW), rightCenterX, centeredBaselineY(m.footerY - 1, m.logicalH - 1, 10));
     });
   } else {
     // Portrait top header bar
-    ctx.fillStyle = theme === "red" ? "#C8232C" : "#111111";
+    ctx.fillStyle = accentHex;
     ctx.fillRect(0, 0, m.logicalW, m.headerH);
 
     renderWithBitmapFont(ctx, (rctx) => {
@@ -325,7 +303,7 @@ function buildBackgroundAsset(opts: CalendarAppOptions, m: CalendarLayoutMetrics
       rctx.textBaseline = "alphabetic";
       const wdayHeaderBaseY = centeredBaselineY(m.gridHeaderY - 2, m.gridY - 4, 10);
       for (let i = 0; i < 7; i++) {
-        rctx.fillStyle = i === 0 || i === 6 ? "#C8232C" : "#111111";
+        rctx.fillStyle = i === 0 || i === 6 ? accentHex : "#111111";
         const cx = m.gridX + i * m.colW + Math.floor((m.colW - 1) / 2);
         rctx.fillText(WEEK_HEADERS[i], cx, wdayHeaderBaseY);
       }
@@ -339,7 +317,11 @@ function buildBackgroundAsset(opts: CalendarAppOptions, m: CalendarLayoutMetrics
       rctx.font = pixelFont(10);
       rctx.textAlign = "center";
       rctx.textBaseline = "alphabetic";
-      rctx.fillText(label.slice(0, 20), Math.floor(m.logicalW / 2), centeredBaselineY(m.footerY - 2, m.logicalH - 2, 10));
+      rctx.fillText(
+        truncateToWidth(rctx, label, m.logicalW - 10),
+        Math.floor(m.logicalW / 2),
+        centeredBaselineY(m.footerY - 2, m.logicalH - 2, 10),
+      );
     });
   }
 
@@ -347,19 +329,10 @@ function buildBackgroundAsset(opts: CalendarAppOptions, m: CalendarLayoutMetrics
   return encodeBwr2PlaneRleAsset(assetW, assetH, bwPlane, redPlane);
 }
 
-function buildCalendarBytecode(m: CalendarLayoutMetrics): Uint8Array {
+function buildCalendarBytecode(m: CalendarLayoutMetrics, theme: "red" | "black"): Uint8Array {
   const b = new BytecodeBuilder();
-
-  // local 0 = year*10000 + month*100 + day
-  b.i8(DATE_FIELD.YEAR).sys(SYSCALL.SYS_DATE_FIELD).i16(10000).op(OP.MUL);
-  b.i8(DATE_FIELD.MONTH).sys(SYSCALL.SYS_DATE_FIELD).i8(100).op(OP.MUL).op(OP.ADD);
-  b.i8(DATE_FIELD.DAY).sys(SYSCALL.SYS_DATE_FIELD).op(OP.ADD);
-  b.store(0);
-
-  // If persist[0] == todayKey && todayKey != 0 -> skip redraw (save battery!)
-  b.i8(0).sys(SYSCALL.SYS_PERSIST_GET).load(0).op(OP.EQ);
-  b.load(0).i8(0).op(OP.NE).op(OP.AND);
-  const skipDrawPatch = b.jmpPlaceholder(OP.JNZ);
+  const accentInk = theme === "red" ? INK_COLOR.RED : INK_COLOR.BLACK;
+  const skipDrawPatch = emitDailyGuardPrologue(b);
 
   // Blit Asset 0 (full-screen BWR RLE background)
   b.i8(0).i8(0).i8(0).i8(INK_COLOR.BLACK).sys(SYSCALL.GFX_BLIT_ASSET);
@@ -387,11 +360,13 @@ function buildCalendarBytecode(m: CalendarLayoutMetrics): Uint8Array {
   b.pushInt(m.wdayX).pushInt(m.wdayY);
   if (m.wdayWhite) {
     b.i8(INK_COLOR.WHITE);
+  } else if (accentInk === INK_COLOR.BLACK) {
+    b.i8(INK_COLOR.BLACK);
   } else {
     b.i8(DATE_FIELD.WEEKDAY).sys(SYSCALL.SYS_DATE_FIELD).i8(0).op(OP.EQ);
     b.i8(DATE_FIELD.WEEKDAY).sys(SYSCALL.SYS_DATE_FIELD).i8(6).op(OP.EQ).op(OP.OR);
     const wdayNotWeekend = b.jmpPlaceholder(OP.JZ);
-    b.i8(INK_COLOR.RED);
+    b.i8(accentInk);
     const wdayColorDone = b.jmpPlaceholder(OP.JMP);
     b.patchTarget(wdayNotWeekend);
     b.i8(INK_COLOR.BLACK);
@@ -425,8 +400,8 @@ function buildCalendarBytecode(m: CalendarLayoutMetrics): Uint8Array {
   b.load(4).load(1).op(OP.EQ);
   const notTodayPatch = b.jmpPlaceholder(OP.JZ);
 
-  // Today: filled RED highlight box + WHITE day number
-  b.load(8).load(9).pushInt(m.colW - 2).pushInt(m.rowH - 2).i8(INK_COLOR.RED).sys(SYSCALL.GFX_FILL_RECT);
+  // Today: filled accent highlight box + WHITE day number
+  b.load(8).load(9).pushInt(m.colW - 2).pushInt(m.rowH - 2).i8(accentInk).sys(SYSCALL.GFX_FILL_RECT);
   b.load(8).load(4).i8(10).op(OP.LT);
   const todayTwoDigit = b.jmpPlaceholder(OP.JZ);
   b.pushInt(singleDigitOffX).op(OP.ADD);
@@ -437,7 +412,7 @@ function buildCalendarBytecode(m: CalendarLayoutMetrics): Uint8Array {
   b.load(9).pushInt(numOffsetY).op(OP.ADD).load(4).i8(1).i8(1).i8(INK_COLOR.WHITE).sys(SYSCALL.GFX_DRAW_NUM);
   const nextDayPatch = b.jmpPlaceholder(OP.JMP);
 
-  // Not today: BLACK (or RED on Sunday/Saturday)
+  // Not today: BLACK (or accentInk on Sunday/Saturday)
   b.patchTarget(notTodayPatch);
   b.load(8).load(4).i8(10).op(OP.LT);
   const normTwoDigit = b.jmpPlaceholder(OP.JZ);
@@ -447,13 +422,17 @@ function buildCalendarBytecode(m: CalendarLayoutMetrics): Uint8Array {
   b.pushInt(doubleDigitOffX).op(OP.ADD);
   b.patchTarget(normXDone);
   b.load(9).pushInt(numOffsetY).op(OP.ADD).load(4).i8(1).i8(1);
-  b.load(6).i8(0).op(OP.EQ).load(6).i8(6).op(OP.EQ).op(OP.OR);
-  const normWeekday = b.jmpPlaceholder(OP.JZ);
-  b.i8(INK_COLOR.RED);
-  const normColorDone = b.jmpPlaceholder(OP.JMP);
-  b.patchTarget(normWeekday);
-  b.i8(INK_COLOR.BLACK);
-  b.patchTarget(normColorDone);
+  if (accentInk === INK_COLOR.BLACK) {
+    b.i8(INK_COLOR.BLACK);
+  } else {
+    b.load(6).i8(0).op(OP.EQ).load(6).i8(6).op(OP.EQ).op(OP.OR);
+    const normWeekday = b.jmpPlaceholder(OP.JZ);
+    b.i8(accentInk);
+    const normColorDone = b.jmpPlaceholder(OP.JMP);
+    b.patchTarget(normWeekday);
+    b.i8(INK_COLOR.BLACK);
+    b.patchTarget(normColorDone);
+  }
   b.sys(SYSCALL.GFX_DRAW_NUM);
 
   // d = d + 1; jmp loopStart
@@ -463,15 +442,7 @@ function buildCalendarBytecode(m: CalendarLayoutMetrics): Uint8Array {
 
   b.patchTarget(loopDone);
 
-  // Save todayKey to persist[0] and trigger EPD refresh
-  b.i8(0).load(0).sys(SYSCALL.SYS_PERSIST_SET);
-  b.sys(SYSCALL.EPD_REFRESH);
-
-  // Schedule next midnight wakeup & halt
-  b.patchTarget(skipDrawPatch);
-  b.sys(SYSCALL.SYS_WAKE_NEXT_MIDNIGHT).op(OP.POP);
-  b.op(OP.HALT);
-
+  emitDailyGuardEpilogue(b, skipDrawPatch);
   return b.build();
 }
 
@@ -495,7 +466,7 @@ export function buildAutoCalendarApp(opts: CalendarAppOptions): PackedInkApp {
     assets.push(encode1bppRleAsset(m.wdayW, m.wdayH, raw));
   }
 
-  const bytecode = buildCalendarBytecode(m);
+  const bytecode = buildCalendarBytecode(m, opts.theme);
   let flags = 0;
   if (opts.flip180) flags |= INKAPP_FLAG_FLIP180;
   if (m.landscape) flags |= INKAPP_FLAG_LANDSCAPE;

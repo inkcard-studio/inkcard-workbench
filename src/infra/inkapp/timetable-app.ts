@@ -2,11 +2,16 @@ import { centeredBaselineY } from "~/features/cards/helpers";
 import { pixelFont, renderWithBitmapFont } from "~/infra/canvas/canvas";
 import type { ScreenProfile } from "~/types";
 import {
+  emitDailyGuardEpilogue,
+  emitDailyGuardPrologue,
+  quantizeCanvasToBwr,
+  truncateToWidth,
+} from "./helpers";
+import {
   BytecodeBuilder,
   DATE_FIELD,
   INKAPP_FLAG_LANDSCAPE,
   INK_COLOR,
-  OP,
   SYSCALL,
   encodeBwr2PlaneRleAsset,
   packInkAppBundle,
@@ -112,51 +117,11 @@ function getTableMetrics(screen: ScreenProfile): TimetableTableMetrics {
   };
 }
 
-function truncateToWidth(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
-  if (ctx.measureText(text).width <= maxW) return text;
-  let s = text;
-  while (s.length > 1 && ctx.measureText(`${s}…`).width > maxW) {
-    s = s.slice(0, -1);
-  }
-  return `${s}…`;
-}
-
 function drawDottedHLine(ctx: CanvasRenderingContext2D, x0: number, x1: number, y: number): void {
   ctx.fillStyle = "#111111";
   for (let x = x0; x < x1; x += 2) {
     ctx.fillRect(x, y, 1, 1);
   }
-}
-
-function quantizeCanvasToBwr(canvas: HTMLCanvasElement, strideW: number, height: number): {
-  bwPlane: Uint8Array;
-  redPlane: Uint8Array;
-} {
-  const rowBytes = (strideW + 7) >> 3;
-  const planeBytes = rowBytes * height;
-  const bwPlane = new Uint8Array(planeBytes);
-  const redPlane = new Uint8Array(planeBytes);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return { bwPlane, redPlane };
-  const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  const visW = Math.min(canvas.width, strideW);
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < visW; x++) {
-      const p = (y * canvas.width + x) * 4;
-      const r = img[p];
-      const g = img[p + 1];
-      const b = img[p + 2];
-      const idx = y * rowBytes + (x >> 3);
-      const mask = 0x80 >> (x & 7);
-      if (r > 140 && r - g > 55 && r - b > 55) {
-        redPlane[idx] |= mask;
-      } else if (0.299 * r + 0.587 * g + 0.114 * b < 150) {
-        bwPlane[idx] |= mask;
-      }
-    }
-  }
-  return { bwPlane, redPlane };
 }
 
 function buildDayPairAsset(
@@ -299,8 +264,14 @@ function buildDayPairAsset(
         if (!title) continue;
         const y0 = bodyTop + Math.round((bodyH * i) / rowCount);
         const y1 = bodyTop + Math.round((bodyH * (i + 1)) / rowCount);
-        rctx.fillStyle = cell.highlight ? accentHex : "#111111";
         const text = truncateToWidth(rctx, title, m.todayColW - 8);
+        if (cell.highlight && opts.theme === "black") {
+          rctx.fillStyle = "#111111";
+          rctx.fillRect(todayX + 2, y0 + 2, m.todayColW - 4, Math.max(1, y1 - y0 - 3));
+          rctx.fillStyle = "#FFFFFF";
+        } else {
+          rctx.fillStyle = cell.highlight ? accentHex : "#111111";
+        }
         rctx.fillText(text, todayX + Math.floor(m.todayColW / 2), centeredBaselineY(y0, y1, m.todayFontPx));
       }
     }
@@ -320,8 +291,14 @@ function buildDayPairAsset(
         if (!title) continue;
         const y0 = bodyTop + Math.round((bodyH * i) / rowCount);
         const y1 = bodyTop + Math.round((bodyH * (i + 1)) / rowCount);
-        rctx.fillStyle = cell.highlight ? accentHex : "#111111";
         const text = truncateToWidth(rctx, title, tomorrowW - 8);
+        if (cell.highlight && opts.theme === "black") {
+          rctx.fillStyle = "#111111";
+          rctx.fillRect(tomorrowX + 2, y0 + 2, tomorrowW - 4, Math.max(1, y1 - y0 - 3));
+          rctx.fillStyle = "#FFFFFF";
+        } else {
+          rctx.fillStyle = cell.highlight ? accentHex : "#111111";
+        }
         rctx.fillText(text, tomorrowX + Math.floor(tomorrowW / 2), centeredBaselineY(y0, y1, m.tomorrowFontPx));
       }
     }
@@ -333,17 +310,7 @@ function buildDayPairAsset(
 
 function buildTimetableBytecode(m: TimetableTableMetrics): Uint8Array {
   const b = new BytecodeBuilder();
-
-  // local 0 = year*10000 + month*100 + day
-  b.i8(DATE_FIELD.YEAR).sys(SYSCALL.SYS_DATE_FIELD).i16(10000).op(OP.MUL);
-  b.i8(DATE_FIELD.MONTH).sys(SYSCALL.SYS_DATE_FIELD).i8(100).op(OP.MUL).op(OP.ADD);
-  b.i8(DATE_FIELD.DAY).sys(SYSCALL.SYS_DATE_FIELD).op(OP.ADD);
-  b.store(0);
-
-  // Skip redraw if persist[0] == todayKey && todayKey != 0
-  b.i8(0).sys(SYSCALL.SYS_PERSIST_GET).load(0).op(OP.EQ);
-  b.load(0).i8(0).op(OP.NE).op(OP.AND);
-  const skipDrawPatch = b.jmpPlaceholder(OP.JNZ);
+  const skipDrawPatch = emitDailyGuardPrologue(b);
 
   // Blit Asset[weekday] (0..6) at (0, 0)
   b.i8(DATE_FIELD.WEEKDAY).sys(SYSCALL.SYS_DATE_FIELD);
@@ -356,15 +323,7 @@ function buildTimetableBytecode(m: TimetableTableMetrics): Uint8Array {
   b.pushInt(m.dateX + 18).pushInt(m.dateY).i8(DATE_FIELD.DAY).sys(SYSCALL.SYS_DATE_FIELD).i8(2).i8(1).i8(INK_COLOR.WHITE);
   b.sys(SYSCALL.GFX_DRAW_NUM);
 
-  // Save todayKey & refresh EPD
-  b.i8(0).load(0).sys(SYSCALL.SYS_PERSIST_SET);
-  b.sys(SYSCALL.EPD_REFRESH);
-
-  // Schedule next midnight wakeup & halt
-  b.patchTarget(skipDrawPatch);
-  b.sys(SYSCALL.SYS_WAKE_NEXT_MIDNIGHT).op(OP.POP);
-  b.op(OP.HALT);
-
+  emitDailyGuardEpilogue(b, skipDrawPatch);
   return b.build();
 }
 

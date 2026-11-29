@@ -22,39 +22,17 @@ import { toaster } from "~/components/ui/toaster";
 import { useApp } from "~/features/app-state/use-app";
 import { areBitmapFontsReady, preloadBitmapFonts } from "~/infra/canvas/bitmap-font";
 import { buildAutoCalendarApp } from "~/infra/inkapp/calendar-app";
+import { addDaysIso, isoDateToUnixNoon, todayIsoStr } from "~/infra/inkapp/helpers";
 import { INKAPP_SLOT_MAX_BYTES } from "~/infra/inkapp/isa";
 import { renderSimFbToCanvas, runInkVmSimulator, simUnixToDate } from "~/infra/inkapp/simulator";
 import { DOT_GRID_STYLES } from "~/theme";
 import { SCREEN_PROFILES } from "~/types";
 import type { Orientation, ScreenProfileId } from "~/types";
 
-function todayIsoStr(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function addDaysIso(baseIso: string, deltaDays: number): string {
-  const [y, m, d] = baseIso.split("-").map(Number);
-  const dt = new Date(y, (m || 1) - 1, (d || 1) + deltaDays);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-}
-
 function nextMonthFirstIso(baseIso: string): string {
   const [y, m] = baseIso.split("-").map(Number);
   const dt = new Date(y, m || 1, 1);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-01`;
-}
-
-function isoDateToUnixNoon(iso: string, tzOffsetMin: number): number {
-  const parts = iso.split("-").map(Number);
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
-    return Math.floor(Date.now() / 1000);
-  }
-  const utcMs = Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
-  return Math.floor(utcMs / 1000) - tzOffsetMin * 60;
 }
 
 export function CalendarAppPage() {

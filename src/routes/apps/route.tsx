@@ -30,7 +30,7 @@ import { Link } from "react-router";
 import { toaster } from "~/components/ui/toaster";
 import { useApp } from "~/features/app-state/use-app";
 import type { InkAppSlotInfo } from "~/infra/ble/ble";
-import { INKAPP_HEADER_SIZE, INKAPP_MAGIC, INKAPP_SLOT_MAX_BYTES } from "~/infra/inkapp/isa";
+import { validateInkAppBundle } from "~/infra/inkapp/helpers";
 import { simUnixToDate } from "~/infra/inkapp/simulator";
 import { DOT_GRID_STYLES } from "~/theme";
 
@@ -201,13 +201,9 @@ export function AppsPage() {
     if (!file || !canSendBle || actionBusy || uploading) return;
 
     const buf = new Uint8Array(await file.arrayBuffer());
-    if (buf.length < INKAPP_HEADER_SIZE || buf.length > INKAPP_SLOT_MAX_BYTES) {
-      toaster.create({ title: "无效的 .inkapp 文件大小（需 32B ~ 128KB）", type: "error", duration: 3500, closable: true });
-      return;
-    }
-    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-    if (dv.getUint32(0, true) !== INKAPP_MAGIC) {
-      toaster.create({ title: "文件头魔数不匹配（非 INKA 格式）", type: "error", duration: 3500, closable: true });
+    const check = validateInkAppBundle(buf);
+    if (!check.ok) {
+      toaster.create({ title: check.error, type: "error", duration: 4000, closable: true });
       return;
     }
 

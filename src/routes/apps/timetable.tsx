@@ -41,6 +41,13 @@ import { DateField } from "~/components/ui/date-field";
 import { toaster } from "~/components/ui/toaster";
 import { useApp } from "~/features/app-state/use-app";
 import { areBitmapFontsReady, preloadBitmapFonts } from "~/infra/canvas/bitmap-font";
+import {
+  addDaysIso,
+  isoDateForWeekday,
+  isoDateToUnixNoon,
+  isoDateWeekday,
+  todayIsoStr,
+} from "~/infra/inkapp/helpers";
 import { INKAPP_SLOT_MAX_BYTES } from "~/infra/inkapp/isa";
 import { renderSimFbToCanvas, runInkVmSimulator, simUnixToDate } from "~/infra/inkapp/simulator";
 import {
@@ -94,41 +101,6 @@ function createEmptyRow(label: string): EditableSlotRow {
       { title: "", highlight: false },
     ],
   };
-}
-
-function todayIsoStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function addDaysIso(baseIso: string, deltaDays: number): string {
-  const parts = baseIso.split("-").map(Number);
-  const dt = new Date(parts[0] || 2026, (parts[1] || 1) - 1, (parts[2] || 1) + deltaDays);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-}
-
-function isoDateWeekday(iso: string): number {
-  const parts = iso.split("-").map(Number);
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
-    return new Date().getDay();
-  }
-  return new Date(parts[0], parts[1] - 1, parts[2]).getDay();
-}
-
-function isoDateForWeekday(targetWday: number): string {
-  const d = new Date();
-  const diff = (targetWday - d.getDay() + 7) % 7;
-  const target = new Date(d.getFullYear(), d.getMonth(), d.getDate() + diff);
-  return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, "0")}-${String(target.getDate()).padStart(2, "0")}`;
-}
-
-function isoDateToUnixNoon(iso: string, tzOffsetMin: number): number {
-  const parts = iso.split("-").map(Number);
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
-    return Math.floor(Date.now() / 1000);
-  }
-  const utcMs = Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
-  return Math.floor(utcMs / 1000) - tzOffsetMin * 60;
 }
 
 function isValidSlot(x: unknown): x is TimetableSlot {
@@ -856,7 +828,18 @@ export function TimetableAppPage() {
             <Table.Root size="sm" variant="outline" showColumnBorder minW="860px">
               <Table.Header>
                 <Table.Row bg="bg.inset">
-                  <Table.ColumnHeader w="92px" textAlign="left" px="2.5" fontFamily="mono" fontSize="xs" py="2">
+                  <Table.ColumnHeader
+                    w="92px"
+                    textAlign="left"
+                    px="2.5"
+                    fontFamily="mono"
+                    fontSize="xs"
+                    py="2"
+                    position="sticky"
+                    left="0"
+                    zIndex="2"
+                    bg="bg.inset"
+                  >
                     时段 / 时间
                   </Table.ColumnHeader>
                   {DISPLAY_DAYS.map((d) => {
@@ -907,7 +890,7 @@ export function TimetableAppPage() {
               <Table.Body>
                 {rows.map((row, rowIdx) => (
                   <Table.Row key={row.id}>
-                    <Table.Cell p="1.5" bg="bg.inset">
+                    <Table.Cell p="1.5" bg="bg.inset" position="sticky" left="0" zIndex="1">
                       <Input
                         size="xs"
                         px="2"
