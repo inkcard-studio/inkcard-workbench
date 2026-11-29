@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildAutoCalendarApp } from "~/features/inkapps/calendar-app";
 import { buildCountdownApp } from "~/features/inkapps/countdown-app";
+import {
+  STANDARD_LIMIT_RULES,
+  buildPlateLimitApp,
+  extractPlateTailDigit,
+  rotateLimitRules,
+} from "~/features/inkapps/plate-limit-app";
 import { DEFAULT_TIMETABLE_SLOTS, buildTimetableApp } from "~/features/inkapps/timetable-app";
 import { SCREEN_PROFILES } from "~/types";
 import { validateInkAppBundle } from "./helpers";
@@ -331,5 +337,50 @@ describe("InkApp bundler + simulator (Auto Calendar)", () => {
     expect(rOver.err).toBe(0);
     expect(rOver.refreshRequested).toBe(true);
     expect(rOver.persist[0]).toBe(20261213);
+  });
+
+  it("switches vehicle plate limit alert across weekdays and rotates rules", () => {
+    expect(extractPlateTailDigit("川A·12346")).toBe(6);
+    expect(extractPlateTailDigit("京A·8888X")).toBe(8);
+    expect(rotateLimitRules(STANDARD_LIMIT_RULES)).toEqual(["5,0", "1,6", "2,7", "3,8", "4,9"]);
+
+    const profile = SCREEN_PROFILES["213"];
+    const packed = buildPlateLimitApp({
+      plateText: "川A·12346",
+      myTailDigit: 6, // Restricted on Monday (1,6)
+      cityLabel: "成都",
+      rules: STANDARD_LIMIT_RULES,
+      orientation: "landscape",
+      screen: profile,
+    });
+    expect(validateInkAppBundle(packed.bundle).ok).toBe(true);
+    expect(packed.assetCount).toBe(7);
+
+    // Sunday 2026-11-29 (day before Monday restriction -> tomorrow warning)
+    const rSun = runInkVmSimulator({
+      bundle: packed.bundle,
+      visibleW: profile.visibleW,
+      hwW: profile.hwW,
+      height: profile.height,
+      unixTs: Math.floor(Date.UTC(2026, 10, 29, 4, 0, 0) / 1000),
+      tzOffsetMin: 480,
+    });
+    expect(rSun.err).toBe(0);
+
+    // Monday 2026-11-30 (restricted day -> full-bleed red alert!)
+    const rMon = runInkVmSimulator({
+      bundle: packed.bundle,
+      visibleW: profile.visibleW,
+      hwW: profile.hwW,
+      height: profile.height,
+      unixTs: Math.floor(Date.UTC(2026, 10, 30, 4, 0, 0) / 1000),
+      tzOffsetMin: 480,
+      persist: rSun.persist,
+    });
+    expect(rMon.err).toBe(0);
+    expect(rMon.refreshRequested).toBe(true);
+    const monRed = rMon.fb.redPlane.reduce((acc, b) => acc + (b ? 1 : 0), 0);
+    const sunRed = rSun.fb.redPlane.reduce((acc, b) => acc + (b ? 1 : 0), 0);
+    expect(monRed).toBeGreaterThan(sunRed);
   });
 });

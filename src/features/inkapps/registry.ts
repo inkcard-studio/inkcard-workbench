@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { LuBookOpen, LuCalendar, LuHourglass } from "react-icons/lu";
+import { LuBookOpen, LuCalendar, LuCar, LuHourglass } from "react-icons/lu";
 
 export interface InkAppMeta {
   id: string;
@@ -37,6 +37,15 @@ export const INKAPP_REGISTRY: readonly InkAppMeta[] = [
     title: "倒数日 / 纪念日",
     shortTitle: "倒数日 / 纪念日",
     desc: "每日零点自动更新剩余或累计天数，支持目标进度条、到期当天全屏反色着重提醒。",
+    tag: '2.13" · 2.9"',
+  },
+  {
+    id: "plate-limit",
+    to: "/apps/plate-limit",
+    icon: LuCar,
+    title: "车辆限行提醒牌",
+    shortTitle: "车辆限行提醒",
+    desc: "每日自动显示限行尾号，限行前一天底部红条预警、限行当天全屏红底着重告警。",
     tag: '2.13" · 2.9"',
   },
 ];
