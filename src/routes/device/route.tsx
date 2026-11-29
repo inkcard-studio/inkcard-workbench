@@ -36,6 +36,7 @@ export function DevicePage() {
   const {
     state,
     setFlip180,
+    savingFlip180,
     screenProfile,
     ble,
     bleConnected,
@@ -286,35 +287,6 @@ export function DevicePage() {
             )}
           </Stack>
 
-          <Stack gap="2" rounded="md" borderWidth="1px" borderColor="border.card" bg="bg.inset" p="3">
-            <Text fontSize="xs" fontWeight="medium">
-              界面外观
-            </Text>
-            <SimpleGrid columns={3} gap="1.5">
-              {THEME_OPTIONS.map((opt) => {
-                const active = theme === opt.value;
-                const OptIcon = opt.icon;
-                return (
-                  <Button
-                    key={opt.value}
-                    size="xs"
-                    h="7"
-                    rounded="md"
-                    fontFamily="mono"
-                    variant={active ? "solid" : "outline"}
-                    colorPalette={active ? "red" : "gray"}
-                    onClick={() => setTheme(opt.value)}
-                  >
-                    <Icon boxSize="13px">
-                      <OptIcon />
-                    </Icon>
-                    {opt.label}
-                  </Button>
-                );
-              })}
-            </SimpleGrid>
-          </Stack>
-
           <HStack
             justify="space-between"
             gap="3"
@@ -338,7 +310,7 @@ export function DevicePage() {
             <Switch.Root
               size="sm"
               colorPalette="red"
-              disabled={!canSendBle}
+              disabled={!canSendBle || savingFlip180 || uploading}
               checked={canSendBle ? state.flip180 : false}
               onCheckedChange={(e) => setFlip180(e.checked)}
             >
@@ -438,7 +410,43 @@ export function DevicePage() {
         </Card.Body>
       </Card.Root>
 
-      <Card.Root bg="bg.surface" borderColor="border.card" rounded="lg" h="full" gridColumn={{ lg: "1 / -1" }}>
+      <Card.Root bg="bg.surface" borderColor="border.card" rounded="lg" h="full">
+        <Card.Body p="4" gap="3" justifyContent="space-between">
+          <Stack gap="2.5">
+            <Heading as="h2" fontFamily="serif" size="sm" fontWeight="semibold">
+              界面外观
+            </Heading>
+            <Text fontSize="xs" color="fg.muted">
+              切换工作台的浅色、深色或跟随系统外观（仅影响当前浏览器界面）。
+            </Text>
+            <SimpleGrid columns={3} gap="2" pt="0.5">
+              {THEME_OPTIONS.map((opt) => {
+                const active = theme === opt.value;
+                const OptIcon = opt.icon;
+                return (
+                  <Button
+                    key={opt.value}
+                    size="xs"
+                    h="8"
+                    rounded="md"
+                    fontFamily="mono"
+                    variant={active ? "solid" : "outline"}
+                    colorPalette={active ? "red" : "gray"}
+                    onClick={() => setTheme(opt.value)}
+                  >
+                    <Icon boxSize="13px">
+                      <OptIcon />
+                    </Icon>
+                    {opt.label}
+                  </Button>
+                );
+              })}
+            </SimpleGrid>
+          </Stack>
+        </Card.Body>
+      </Card.Root>
+
+      <Card.Root bg="bg.surface" borderColor="border.card" rounded="lg" h="full">
         <Card.Body p="4" gap="3" justifyContent="space-between">
           <Stack gap="2.5">
             <HStack justify="space-between" gap="2" flexWrap="wrap">

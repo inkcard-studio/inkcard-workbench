@@ -76,6 +76,7 @@ export function AppProvider(props: AppProviderProps) {
   const [battery, setBattery] = useState<BatteryInfo | null>(null);
   const [firmwareVersion, setFirmwareVersion] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [savingFlip180, setSavingFlip180] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [progressText, setProgressText] = useState("推送到墨水屏");
   const [toastMsg, setToastMsg] = useState("所见即所得 · 三色屏刷新约 15 秒");
@@ -278,17 +279,21 @@ export function AppProvider(props: AppProviderProps) {
     };
 
     const setFlip180 = (val: boolean) => {
-      setState((prev) => ({ ...prev, flip180: val }));
-      if (ble.isConnected() && !isVirtualDevice) {
-        void ble
-          .saveDeviceConfig(val)
-          .then(() => {
-            showToast(val ? "已保存 180° 翻转到设备 Flash" : "已保存正向显示到设备 Flash", "ok");
-          })
-          .catch((err: unknown) => {
-            console.warn("Non-fatal device config save error:", err);
-          });
-      }
+      if (!ble.isConnected() || isVirtualDevice || savingFlip180 || uploading) return;
+      setSavingFlip180(true);
+      void ble
+        .saveDeviceConfig(val)
+        .then(() => {
+          setState((prev) => ({ ...prev, flip180: val }));
+          showToast(val ? "已保存 180° 翻转到设备，离线应用将按新方向刷新" : "已保存正向显示到设备", "ok");
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "保存翻转设置失败，请稍后重试";
+          showToast(msg, "err");
+        })
+        .finally(() => {
+          setSavingFlip180(false);
+        });
     };
 
     const getDeviceAlias = (rawName: string): string => lookupDeviceAlias(state.deviceAliases, rawName);
@@ -372,6 +377,7 @@ export function AppProvider(props: AppProviderProps) {
       applyScheme,
       deleteScheme,
       setFlip180,
+      savingFlip180,
       screenProfile,
       ble,
       bleConnected,
@@ -405,6 +411,7 @@ export function AppProvider(props: AppProviderProps) {
     battery,
     firmwareVersion,
     uploading,
+    savingFlip180,
     progressPct,
     progressText,
     toastMsg,

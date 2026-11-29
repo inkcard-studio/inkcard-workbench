@@ -505,13 +505,14 @@ export function createBleController(hooks: BleHooks = {}): BleController {
       }
       setTimeout(() => emitProgress(0, "推送到墨水屏"), 2000);
     } else if (op === 0x85) {
-      /* INFO: [0x85, fw_maj, fw_min, state, vbat_lo, vbat_hi, low_bat, w_lo, w_hi, h_lo, h_hi] */
+      /* INFO: [0x85, fw_maj, fw_min, state, vbat_lo, vbat_hi, low_bat, w_lo, w_hi, h_lo, h_hi, fw_patch?] */
       if (bytes.length >= 7) {
         const mv = bytes[4] | (bytes[5] << 8);
         const lowBat = bytes[6] === 1;
         const w = bytes.length >= 11 ? bytes[7] | (bytes[8] << 8) : 0;
         const h = bytes.length >= 11 ? bytes[9] | (bytes[10] << 8) : 0;
-        const fwVersion = `v${bytes[1]}.${bytes[2]}`;
+        const fwVersion =
+          bytes.length >= 12 ? `v${bytes[1]}.${bytes[2]}.${bytes[11]}` : `v${bytes[1]}.${bytes[2]}`;
         emitLog(`InkCard FW ${fwVersion} state=${bytes[3]}${w && h ? ` ${w}x${h}` : ""}`);
         emitFirmwareVersion(fwVersion);
         if (w > 0 && h > 0) emitScreenSize(w, h);
@@ -519,6 +520,21 @@ export function createBleController(hooks: BleHooks = {}): BleController {
         if (bleChar && !uploading) {
           void sendRaw(new Uint8Array([0x0e]));
         }
+      }
+    } else if (op === 0x8c) {
+      /* APP_RUN result: [0x8C, status, vm_err, refresh_requested] */
+      const ok = bytes[1] === 0 && (bytes[2] ?? 0) === 0;
+      const refreshRequested = (bytes[3] ?? 0) !== 0;
+      if (ok && refreshRequested) {
+        clearTimers();
+        setUploading(true);
+        emitProgress(98, "墨水屏刷新中（约 15 秒）...");
+        refreshTimer = setTimeout(() => {
+          refreshTimer = null;
+          if (!uploading) return;
+          setUploading(false);
+          emitProgress(0, "推送到墨水屏");
+        }, REFRESH_WAIT_MS);
       }
     }
   }
@@ -826,6 +842,7 @@ export function createBleController(hooks: BleHooks = {}): BleController {
     const p = waitNotify(0x8d, 5000);
     await sendRaw(new Uint8Array([0x0f, flip180 ? 1 : 0]));
     const rsp = await p;
+    if (rsp[1] === 1) throw new Error("设备正在刷屏中，请等待刷新完成后再试");
     if (rsp[1] !== 0) throw new Error(`保存设备配置失败 (status=${rsp[1]})`);
     return { flip180: (rsp[3] ?? 0) !== 0 };
   }

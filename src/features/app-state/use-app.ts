@@ -28,6 +28,7 @@ export interface AppContextValue {
   applyScheme: (card: CardPlugin, scheme: SavedScheme) => void;
   deleteScheme: (cardId: string, schemeId: string) => void;
   setFlip180: (val: boolean) => void;
+  savingFlip180: boolean;
   screenProfile: ScreenProfile;
   ble: BleController;
   bleConnected: boolean;

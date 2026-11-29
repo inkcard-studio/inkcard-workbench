@@ -233,7 +233,7 @@ describe("createBleController (InkCard 0xFE01)", () => {
 
     expect(mockChar.writes[0]).toBe("04");
 
-    // INFO reply: FW v1.7, low battery 2450mV (92 09, low=1), screen 128x296 (80 00, 28 01)
+    // INFO reply: FW v1.7 (legacy 11B), low battery 2450mV (92 09, low=1), screen 128x296 (80 00, 28 01)
     mockChar.emitNotify("8501070092090180002801");
     expect(firmwareVersions.at(-1)).toBe("v1.7");
     expect(batteries.at(-1)).toMatchObject({ mv: 2450, low: true });
@@ -254,6 +254,9 @@ describe("createBleController (InkCard 0xFE01)", () => {
     expect(mockChar.writes[3].length / 2).toBe(3 + 4);
 
     mockChar.emitNotify("82000000");
+    // 12B INFO reply with patch byte: FW v2.0.1
+    mockChar.emitNotify("850200009209018000280101");
+    expect(firmwareVersions.at(-1)).toBe("v2.0.1");
     await vi.advanceTimersByTimeAsync(10);
     expect(mockChar.writes[4]).toBe("03");
 
