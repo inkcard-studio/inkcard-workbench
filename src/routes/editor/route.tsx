@@ -43,6 +43,12 @@ import {
   resolveCardLayout,
   resolveCardOrientation,
 } from "~/features/cards";
+import {
+  PIXEL_ARTWORKS,
+  PIXEL_ART_CATEGORIES,
+  subscribePixelArtLoad,
+} from "~/features/cards/plugins/pixel-art";
+import type { PixelArtCategory } from "~/features/cards/plugins/pixel-art";
 import { areBitmapFontsReady, preloadBitmapFonts } from "~/infra/canvas/bitmap-font";
 import {
   buildHardwareBitplanesHex,
@@ -98,6 +104,8 @@ export function EditorPage() {
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const logicCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [loadedPhoto, setLoadedPhoto] = useState<HTMLImageElement | null>(null);
+  const [artTick, setArtTick] = useState(0);
+  const [pixelCat, setPixelCat] = useState<PixelArtCategory>("all");
   const [fontStatus, setFontStatus] = useState<"loading" | "ready" | "error">(() =>
     areBitmapFontsReady() ? "ready" : "loading",
   );
@@ -119,6 +127,11 @@ export function EditorPage() {
   const inv = tpl ? getInvert(tpl.id) : false;
   const isPhoto = Boolean(tpl?.capabilities?.photo);
   const isDraw = Boolean(tpl?.capabilities?.draw);
+  const isPixelArt = tpl?.id === "pixel-art";
+  const filteredPixelArts = useMemo(
+    () => (pixelCat === "all" ? PIXEL_ARTWORKS : PIXEL_ARTWORKS.filter((item) => item.category === pixelCat)),
+    [pixelCat],
+  );
   const qrDecodeField = tpl?.capabilities?.qrDecodeField;
   const W = ori === "portrait" ? screenProfile.visibleW : screenProfile.height;
   const H = ori === "portrait" ? screenProfile.height : screenProfile.visibleW;
@@ -136,6 +149,12 @@ export function EditorPage() {
     return () => {
       active = false;
     };
+  }, []);
+
+  useEffect(() => {
+    return subscribePixelArtLoad(() => {
+      setArtTick((n) => n + 1);
+    });
   }, []);
 
   useEffect(() => {
@@ -170,7 +189,7 @@ export function EditorPage() {
     previewCtx.imageSmoothingEnabled = false;
     previewCtx.clearRect(0, 0, W * PREVIEW_SCALE, H * PREVIEW_SCALE);
     previewCtx.drawImage(logicCanvas, 0, 0, W * PREVIEW_SCALE, H * PREVIEW_SCALE);
-  }, [tpl, activeLayout, screenProfile, W, H, ori, vals, loadedPhoto, inv, fontStatus]);
+  }, [tpl, activeLayout, screenProfile, W, H, ori, vals, loadedPhoto, inv, fontStatus, artTick]);
 
   if (!tpl || !activeLayout) {
     return <Navigate to="/" replace />;
@@ -697,6 +716,115 @@ export function EditorPage() {
             </Stack>
           ) : (
             <Fragment>
+              {isPixelArt && (
+                <Stack gap="2.5" rounded="md" borderWidth="1px" borderColor="border.card" bg="bg.inset" p="3">
+                  <HStack justify="space-between" gap="2">
+                    <Text fontFamily="mono" fontSize="xs" fontWeight="semibold" color="fg.muted">
+                      像素画图库（{filteredPixelArts.length} / {PIXEL_ARTWORKS.length}）
+                    </Text>
+                    <Button
+                      size="xs"
+                      h="6"
+                      rounded="md"
+                      fontFamily="mono"
+                      variant="outline"
+                      onClick={() => {
+                        const pool = filteredPixelArts.length > 1
+                          ? filteredPixelArts.filter((a) => a.id !== vals.artwork)
+                          : PIXEL_ARTWORKS;
+                        const pick = pool[Math.floor(Math.random() * pool.length)];
+                        if (pick) patchValues(tpl, { artwork: pick.id });
+                      }}
+                    >
+                      随机一张
+                    </Button>
+                  </HStack>
+
+                  <Flex wrap="wrap" gap="1.5">
+                    {PIXEL_ART_CATEGORIES.map((cat) => {
+                      const active = pixelCat === cat.id;
+                      return (
+                        <Button
+                          key={cat.id}
+                          size="xs"
+                          h="6"
+                          px="2.5"
+                          rounded="full"
+                          fontFamily="mono"
+                          variant={active ? "solid" : "outline"}
+                          colorPalette={active ? "red" : "gray"}
+                          bg={active ? undefined : "bg.surface"}
+                          onClick={() => setPixelCat(cat.id)}
+                        >
+                          {cat.label}
+                        </Button>
+                      );
+                    })}
+                  </Flex>
+
+                  <SimpleGrid columns={{ base: 3, sm: 4 }} gap="2" maxH="340px" overflowY="auto" pr="0.5">
+                    {filteredPixelArts.map((item) => {
+                      const active = (typeof vals.artwork === "string" ? vals.artwork : "cat") === item.id;
+                      return (
+                        <Box
+                          key={item.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => patchValues(tpl, { artwork: item.id })}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              patchValues(tpl, { artwork: item.id });
+                            }
+                          }}
+                          rounded="md"
+                          overflow="hidden"
+                          borderWidth="2px"
+                          borderColor={active ? "brand.solid" : "border.card"}
+                          bg="bg.surface"
+                          textAlign="center"
+                          cursor="pointer"
+                          transition="border-color 120ms ease, transform 120ms ease"
+                          _hover={{ borderColor: active ? "brand.solid" : "border.emphasized" }}
+                        >
+                          <Box
+                            w="full"
+                            aspectRatio={9 / 16}
+                            bg={item.bg}
+                            overflow="hidden"
+                            display="flex"
+                            alignItems="center"
+                            justifyContent="center"
+                          >
+                            <img
+                              src={item.src}
+                              alt={item.label}
+                              loading="lazy"
+                              style={{
+                                width: "100%",
+                                height: "100%",
+                                objectFit: "cover",
+                                imageRendering: "pixelated",
+                              }}
+                            />
+                          </Box>
+                          <Text
+                            px="1"
+                            py="1"
+                            fontSize="11px"
+                            fontWeight={active ? "bold" : "medium"}
+                            color={active ? "brand.solid" : "fg"}
+                            truncate
+                          >
+                            {item.label}
+                          </Text>
+                        </Box>
+                      );
+                    })}
+                  </SimpleGrid>
+                </Stack>
+              )}
+
               {isPhoto && (
                 <Box
                   as="label"

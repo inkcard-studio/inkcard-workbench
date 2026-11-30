@@ -56,6 +56,7 @@ export type IconName =
   | "feather"
   | "qrCode"
   | "image"
+  | "sparkles"
   | "penTool"
   | "sliders"
   | "radio"

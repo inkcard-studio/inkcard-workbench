@@ -12,6 +12,7 @@ import {
   resolveCardLayout,
   resolveCardOrientation,
 } from "~/features/cards";
+import { PIXEL_ARTWORKS } from "~/features/cards/plugins/pixel-art";
 import { SCREEN_PROFILES } from "~/types";
 import type { CardPlugin } from "~/types";
 
@@ -117,9 +118,12 @@ describe("Card Plugin Registry", () => {
     expect(isCardSupportedOnScreen(adapted, SCREEN_PROFILES["290"])).toBe(false);
   });
 
-  it("registers all 14 built-in cards including multi-screen parking plugin", () => {
-    expect(getSupportedCards(SCREEN_PROFILES["213"]).length).toBe(14);
-    expect(getSupportedCards(SCREEN_PROFILES["290"]).length).toBe(14);
+  it("registers all 15 built-in cards including multi-screen parking and pixel-art plugins", () => {
+    expect(getSupportedCards(SCREEN_PROFILES["213"]).length).toBe(15);
+    expect(getSupportedCards(SCREEN_PROFILES["290"]).length).toBe(15);
+    expect(getCardById("pixel-art")).toBeDefined();
+    expect(PIXEL_ARTWORKS.length).toBe(48);
+    expect(PIXEL_ARTWORKS.every((item) => item.src.length > 0)).toBe(true);
     const parking = getCardById("parking");
     expect(parking).toBeDefined();
     expect(getMatchingLayouts(parking!, SCREEN_PROFILES["213"]).map((l) => l.id)).toEqual([

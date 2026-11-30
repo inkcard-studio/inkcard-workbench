@@ -1,4 +1,5 @@
 import { centeredBaselineY, drawDoubleFrame } from "~/features/cards/helpers";
+import { pixelArtPlugin } from "~/features/cards/plugins/pixel-art";
 import { defineCardPlugin } from "~/features/cards/registry";
 import { AUTHOR_LINKS, accentColor, strVal } from "~/features/templates/shared";
 import {
@@ -475,4 +476,4 @@ export const drawPlugin: CardPlugin = defineCardPlugin({
   ],
 });
 
-export const CREATE_PLUGINS: CardPlugin[] = [poemPlugin, qrcodePlugin, photoPlugin, drawPlugin];
+export const CREATE_PLUGINS: CardPlugin[] = [poemPlugin, pixelArtPlugin, qrcodePlugin, photoPlugin, drawPlugin];
