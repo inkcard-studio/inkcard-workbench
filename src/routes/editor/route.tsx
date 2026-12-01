@@ -158,6 +158,7 @@ export function EditorPage() {
   }, []);
 
   useEffect(() => {
+    void artTick;
     if (!tpl || !activeLayout || !previewCanvasRef.current || fontStatus !== "ready") return;
     if (!logicCanvasRef.current) {
       logicCanvasRef.current = document.createElement("canvas");
@@ -733,7 +734,12 @@ export function EditorPage() {
                           ? filteredPixelArts.filter((a) => a.id !== vals.artwork)
                           : PIXEL_ARTWORKS;
                         const pick = pool[Math.floor(Math.random() * pool.length)];
-                        if (pick) patchValues(tpl, { artwork: pick.id });
+                        if (pick) {
+                          patchValues(tpl, { artwork: pick.id });
+                          if (pick.orientation !== ori) {
+                            setOrientation(tpl.id, pick.orientation);
+                          }
+                        }
                       }}
                     >
                       随机一张
@@ -762,66 +768,87 @@ export function EditorPage() {
                     })}
                   </Flex>
 
-                  <SimpleGrid columns={{ base: 3, sm: 4 }} gap="2" maxH="340px" overflowY="auto" pr="0.5">
-                    {filteredPixelArts.map((item) => {
-                      const active = (typeof vals.artwork === "string" ? vals.artwork : "cat") === item.id;
-                      return (
-                        <Box
-                          key={item.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => patchValues(tpl, { artwork: item.id })}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              patchValues(tpl, { artwork: item.id });
-                            }
-                          }}
-                          rounded="md"
-                          overflow="hidden"
-                          borderWidth="2px"
-                          borderColor={active ? "brand.solid" : "border.card"}
-                          bg="bg.surface"
-                          textAlign="center"
-                          cursor="pointer"
-                          transition="border-color 120ms ease, transform 120ms ease"
-                          _hover={{ borderColor: active ? "brand.solid" : "border.emphasized" }}
-                        >
+                  <Box
+                    maxH="360px"
+                    overflowY="auto"
+                    pr="1"
+                    style={{ WebkitOverflowScrolling: "touch" }}
+                  >
+                    <SimpleGrid
+                      columns={pixelCat === "wide" ? { base: 2, sm: 2 } : { base: 3, sm: 4 }}
+                      gap="2"
+                      alignItems="start"
+                    >
+                      {filteredPixelArts.map((item) => {
+                        const active = (typeof vals.artwork === "string" ? vals.artwork : "cat") === item.id;
+                        const isWideItem = item.orientation === "landscape";
+                        return (
                           <Box
-                            w="full"
-                            aspectRatio={9 / 16}
-                            bg={item.bg}
+                            key={item.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => {
+                              patchValues(tpl, { artwork: item.id });
+                              if (item.orientation !== ori) {
+                                setOrientation(tpl.id, item.orientation);
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                patchValues(tpl, { artwork: item.id });
+                                if (item.orientation !== ori) {
+                                  setOrientation(tpl.id, item.orientation);
+                                }
+                              }
+                            }}
+                            rounded="md"
                             overflow="hidden"
-                            display="flex"
-                            alignItems="center"
-                            justifyContent="center"
+                            borderWidth="2px"
+                            borderColor={active ? "brand.solid" : "border.card"}
+                            bg="bg.surface"
+                            textAlign="center"
+                            cursor="pointer"
+                            transition="border-color 120ms ease"
+                            _hover={{ borderColor: active ? "brand.solid" : "border.emphasized" }}
                           >
-                            <img
-                              src={item.src}
-                              alt={item.label}
-                              loading="lazy"
-                              style={{
-                                width: "100%",
-                                height: "100%",
-                                objectFit: "cover",
-                                imageRendering: "pixelated",
-                              }}
-                            />
+                            <Box
+                              position="relative"
+                              w="full"
+                              pb={isWideItem ? "56.25%" : "165%"}
+                              bg={item.bg}
+                              overflow="hidden"
+                            >
+                              <img
+                                src={item.src}
+                                alt={item.label}
+                                loading="lazy"
+                                style={{
+                                  position: "absolute",
+                                  inset: 0,
+                                  width: "100%",
+                                  height: "100%",
+                                  objectFit: "cover",
+                                  imageRendering: "pixelated",
+                                  display: "block",
+                                }}
+                              />
+                            </Box>
+                            <Text
+                              px="1"
+                              py="1"
+                              fontSize="11px"
+                              fontWeight={active ? "bold" : "medium"}
+                              color={active ? "brand.solid" : "fg"}
+                              truncate
+                            >
+                              {item.label}
+                            </Text>
                           </Box>
-                          <Text
-                            px="1"
-                            py="1"
-                            fontSize="11px"
-                            fontWeight={active ? "bold" : "medium"}
-                            color={active ? "brand.solid" : "fg"}
-                            truncate
-                          >
-                            {item.label}
-                          </Text>
-                        </Box>
-                      );
-                    })}
-                  </SimpleGrid>
+                        );
+                      })}
+                    </SimpleGrid>
+                  </Box>
                 </Stack>
               )}
 

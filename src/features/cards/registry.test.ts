@@ -122,7 +122,7 @@ describe("Card Plugin Registry", () => {
     expect(getSupportedCards(SCREEN_PROFILES["213"]).length).toBe(15);
     expect(getSupportedCards(SCREEN_PROFILES["290"]).length).toBe(15);
     expect(getCardById("pixel-art")).toBeDefined();
-    expect(PIXEL_ARTWORKS.length).toBe(48);
+    expect(PIXEL_ARTWORKS.length).toBe(60);
     expect(PIXEL_ARTWORKS.every((item) => item.src.length > 0)).toBe(true);
     const parking = getCardById("parking");
     expect(parking).toBeDefined();
