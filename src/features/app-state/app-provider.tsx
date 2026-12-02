@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toaster } from "~/components/ui/toaster";
 import { createBleController } from "~/infra/ble/ble";
@@ -44,6 +44,7 @@ function loadState(): PersistedState {
         savedSchemes: parsed.savedSchemes ?? {},
         deviceAliases: sanitizeDeviceAliases(parsed.deviceAliases),
         flip180: Boolean(parsed.flip180),
+        autoSyncTime: Boolean(parsed.autoSyncTime),
         screenSize,
       };
     }
@@ -58,6 +59,7 @@ function loadState(): PersistedState {
     savedSchemes: {},
     deviceAliases: {},
     flip180: false,
+    autoSyncTime: false,
     screenSize: "213",
   };
 }
@@ -82,6 +84,8 @@ export function AppProvider(props: AppProviderProps) {
   const [toastMsg, setToastMsg] = useState("所见即所得 · 三色屏刷新约 15 秒");
   const [toastKind, setToastKind] = useState<ToastKind>("");
   const [bleLog, setBleLog] = useState("");
+  const [infoReadySeq, setInfoReadySeq] = useState(0);
+  const handledInfoSeqRef = useRef(0);
 
   useEffect(() => {
     void preloadBitmapFonts();
@@ -127,6 +131,9 @@ export function AppProvider(props: AppProviderProps) {
       onConnChange(connected, name) {
         setBleConnected(connected);
         setBleName(name);
+        if (!connected) {
+          setInfoReadySeq(0);
+        }
       },
       onConnectingChange(busy) {
         setBleConnecting(busy);
@@ -148,8 +155,34 @@ export function AppProvider(props: AppProviderProps) {
       onDeviceConfigChange(cfg) {
         setState((prev) => (prev.flip180 === cfg.flip180 ? prev : { ...prev, flip180: cfg.flip180 }));
       },
+      onDeviceInfoReady() {
+        setInfoReadySeq((n) => n + 1);
+      },
     }),
   );
+
+  useEffect(() => {
+    if (infoReadySeq === 0) {
+      handledInfoSeqRef.current = 0;
+      return;
+    }
+    if (infoReadySeq === handledInfoSeqRef.current) return;
+    handledInfoSeqRef.current = infoReadySeq;
+    if (!state.autoSyncTime || !bleConnected || isVirtualDevice || uploading) return;
+    const timer = window.setTimeout(() => {
+      if (!ble.isConnected()) return;
+      void ble
+        .syncTime()
+        .then(() => {
+          const ts = new Date().toTimeString().slice(0, 8);
+          setBleLog((prev) => `[${ts}] Auto-synced device time on connect\n${prev.slice(0, 4000)}`);
+        })
+        .catch(() => {
+          /* Ignore transient errors during auto-sync */
+        });
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [infoReadySeq, state.autoSyncTime, bleConnected, isVirtualDevice, uploading, ble]);
 
   const value = useMemo<AppContextValue>(() => {
     const showToast = (msg: string, kind: ToastKind = "") => {
@@ -359,6 +392,10 @@ export function AppProvider(props: AppProviderProps) {
       await ble.toggleConnect();
     };
 
+    const setAutoSyncTime = (val: boolean) => {
+      setState((prev) => (prev.autoSyncTime === val ? prev : { ...prev, autoSyncTime: val }));
+    };
+
     const screenProfile = SCREEN_PROFILES[state.screenSize] ?? SCREEN_PROFILES["213"];
 
     return {
@@ -378,6 +415,7 @@ export function AppProvider(props: AppProviderProps) {
       deleteScheme,
       setFlip180,
       savingFlip180,
+      setAutoSyncTime,
       screenProfile,
       ble,
       bleConnected,

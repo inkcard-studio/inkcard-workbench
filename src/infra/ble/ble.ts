@@ -148,6 +148,7 @@ export interface BleHooks {
   onFirmwareVersionChange?: (version: string | null) => void;
   onScreenSizeChange?: (width: number, height: number) => void;
   onDeviceConfigChange?: (cfg: DeviceConfigInfo) => void;
+  onDeviceInfoReady?: () => void;
 }
 
 export interface BleController {
@@ -177,6 +178,7 @@ export function createBleController(hooks: BleHooks = {}): BleController {
   const emitFirmwareVersion = hooks.onFirmwareVersionChange ?? (() => {});
   const emitScreenSize = hooks.onScreenSizeChange ?? (() => {});
   const emitDeviceConfig = hooks.onDeviceConfigChange ?? (() => {});
+  const emitDeviceInfoReady = hooks.onDeviceInfoReady ?? (() => {});
 
   let bleDevice: BleDevice | null = null;
   let bleChar: BleGattCharacteristic | null = null;
@@ -196,6 +198,15 @@ export function createBleController(hooks: BleHooks = {}): BleController {
   let handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   let transferTimer: ReturnType<typeof setTimeout> | null = null;
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  let infoReceived = false;
+  let infoTimers: ReturnType<typeof setTimeout>[] = [];
+
+  function clearInfoTimers(): void {
+    for (const t of infoTimers) {
+      clearTimeout(t);
+    }
+    infoTimers = [];
+  }
   const notifyWaiters = new Map<
     number,
     {
@@ -514,11 +525,17 @@ export function createBleController(hooks: BleHooks = {}): BleController {
         const fwVersion =
           bytes.length >= 12 ? `v${bytes[1]}.${bytes[2]}.${bytes[11]}` : `v${bytes[1]}.${bytes[2]}`;
         emitLog(`InkCard FW ${fwVersion} state=${bytes[3]}${w && h ? ` ${w}x${h}` : ""}`);
+        const isFirstInfo = !infoReceived;
+        infoReceived = true;
+        clearInfoTimers();
         emitFirmwareVersion(fwVersion);
         if (w > 0 && h > 0) emitScreenSize(w, h);
         reportBattery(mv, lowBat, true);
         if (bleChar && !uploading) {
           void sendRaw(new Uint8Array([0x0e]));
+        }
+        if (isFirstInfo) {
+          emitDeviceInfoReady();
         }
       }
     } else if (op === 0x8c) {
@@ -549,6 +566,8 @@ export function createBleController(hooks: BleHooks = {}): BleController {
 
   function handleDisconnected(): void {
     clearTimers();
+    clearInfoTimers();
+    infoReceived = false;
     rejectAllWaiters("蓝牙已断开");
     gattChain = Promise.resolve();
     if (bleChar) {
@@ -618,11 +637,16 @@ export function createBleController(hooks: BleHooks = {}): BleController {
       emitToast(`已连接 ${bleDevice.name || "InkCard"}，可以直接推送画面`, "ok");
       emitLog(`Connected to ${bleDevice.name || "device"} (inkcard)`);
 
-      setTimeout(() => {
-        if (bleChar) {
-          void sendRaw(new Uint8Array([0x04]));
-        }
-      }, 150);
+      clearInfoTimers();
+      infoReceived = false;
+      for (const [idx, delayMs] of [150, 900, 1900].entries()) {
+        const t = setTimeout(() => {
+          if (bleChar && !infoReceived && (idx === 0 || !uploading)) {
+            void sendRaw(new Uint8Array([0x04]));
+          }
+        }, delayMs);
+        infoTimers.push(t);
+      }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       emitToast("连接取消或失败: " + msg, "err");

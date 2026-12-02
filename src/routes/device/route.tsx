@@ -37,6 +37,7 @@ export function DevicePage() {
     state,
     setFlip180,
     savingFlip180,
+    setAutoSyncTime,
     screenProfile,
     ble,
     bleConnected,
@@ -313,6 +314,36 @@ export function DevicePage() {
               disabled={!canSendBle || savingFlip180 || uploading}
               checked={canSendBle ? state.flip180 : false}
               onCheckedChange={(e) => setFlip180(e.checked)}
+            >
+              <Switch.HiddenInput />
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Root>
+          </HStack>
+
+          <HStack
+            justify="space-between"
+            gap="3"
+            rounded="md"
+            borderWidth="1px"
+            borderColor="border.card"
+            bg="bg.inset"
+            p="3"
+          >
+            <Stack gap="0.5" minW="0">
+              <Text fontSize="xs" fontWeight="medium">
+                连接时自动校时
+              </Text>
+              <Text fontSize="11px" color="fg.subtle">
+                开启后，每次连接真实设备自动将本机时间同步至卡片（默认关闭）
+              </Text>
+            </Stack>
+            <Switch.Root
+              size="sm"
+              colorPalette="red"
+              checked={state.autoSyncTime}
+              onCheckedChange={(e) => setAutoSyncTime(e.checked)}
             >
               <Switch.HiddenInput />
               <Switch.Control>
