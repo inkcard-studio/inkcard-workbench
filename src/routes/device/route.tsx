@@ -13,7 +13,7 @@ import {
   Text,
 } from "@chakra-ui/react";
 import { useTheme } from "next-themes";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { LuCheck, LuCopy, LuMonitor, LuMoon, LuPencil, LuRefreshCw, LuSun, LuTrash2 } from "react-icons/lu";
 import { DeviceAliasDialog } from "~/components/device-alias-dialog";
 import { SocialLinks } from "~/components/social-links";
@@ -58,6 +58,11 @@ export function DevicePage() {
   const [copiedLog, setCopiedLog] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [aliasDialogTarget, setAliasDialogTarget] = useState<string | null>(null);
+  const browserCaps = useMemo(() => {
+    if (typeof navigator === "undefined") return { ble: false, serial: false };
+    const nav = navigator as Navigator & { bluetooth?: unknown; serial?: unknown };
+    return { ble: Boolean(nav.bluetooth), serial: Boolean(nav.serial) };
+  }, []);
 
   function handleRemoveDeviceAlias(rawName: string, alias: string) {
     void openConfirmDialog({
@@ -517,9 +522,40 @@ export function DevicePage() {
               </Button>
             </HStack>
             <Text fontSize="xs" lineHeight="relaxed" color="fg.muted">
-              InkCard 是面向多硬件黑白红三色墨水屏价签（2.13&quot; / 2.9&quot;）的离线卡片助手，内置 14
+              InkCard 是面向多硬件黑白红三色墨水屏价签（2.13&quot; / 2.9&quot;）的离线卡片助手，内置 15
               套实用与创意模板，所有数据仅保存在本机浏览器中。
             </Text>
+            <Stack gap="1.5" rounded="md" borderWidth="1px" borderColor="border.card" bg="bg.inset" p="2.5">
+              <HStack justify="space-between" gap="2" flexWrap="wrap">
+                <Text fontSize="11px" fontWeight="medium" color="fg.muted">
+                  当前浏览器能力
+                </Text>
+                <HStack gap="1.5">
+                  <Badge
+                    size="xs"
+                    variant="subtle"
+                    colorPalette={browserCaps.ble ? "green" : "red"}
+                    fontFamily="mono"
+                    rounded="sm"
+                  >
+                    Web Bluetooth {browserCaps.ble ? "支持" : "不支持"}
+                  </Badge>
+                  <Badge
+                    size="xs"
+                    variant="subtle"
+                    colorPalette={browserCaps.serial ? "green" : "gray"}
+                    fontFamily="mono"
+                    rounded="sm"
+                  >
+                    Web Serial {browserCaps.serial ? "支持" : "不支持"}
+                  </Badge>
+                </HStack>
+              </HStack>
+              <Text fontSize="11px" lineHeight="1.5" color="fg.subtle">
+                桌面 / Android 推荐 Chrome 或 Edge；iOS / iPadOS 请在 Safari 启用 beacio 插件或使用 SHX Browser（iOS
+                主屏幕 PWA 无法启用蓝牙插件）。
+              </Text>
+            </Stack>
           </Stack>
           <SocialLinks align="left" />
         </Card.Body>
