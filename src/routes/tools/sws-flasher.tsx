@@ -16,6 +16,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { LuCpu, LuEraser, LuFileUp, LuRotateCcw, LuTrash2, LuUsb } from "react-icons/lu";
+import { openConfirmDialog } from "~/components/ui/confirm-dialog";
 import { SelectField } from "~/components/ui/select-field";
 import {
   SWS_ACTIVATE_TIMES,
@@ -225,23 +226,33 @@ export function SwsFlasherPage() {
     }
   }
 
-  async function handleEraseAll() {
-    if (!opened) return;
-    setBusy(true);
-    try {
-      await activateChip();
-      setStatus("正在整片擦除 Flash (约 3.5 秒)...");
-      addLog("Flash Erase All (3.5 sec)...");
-      await writePkts(buildFlashByteCmdPkts(0x06)); // Write Enable
-      await writePkts(buildFlashByteCmdPkts(0x60)); // Chip Erase
-      await delay(3500);
-      setStatus("整片擦除完成");
-      addLog("Flash 整片擦除完成");
-    } catch (err: unknown) {
-      addLog(`擦除失败: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setBusy(false);
-    }
+  function handleEraseAll() {
+    if (!opened || busy) return;
+    void openConfirmDialog({
+      title: "确认整片擦除 Flash？",
+      description:
+        "高危操作：将清空整颗 512KB Flash（包含当前固件与 0x76000 出厂 MAC/校准区），擦除后设备需重新线刷。",
+      confirmLabel: "确认擦除",
+      confirmColorPalette: "red",
+      requireConfirmCheck: "我已备份原厂 512KB 固件",
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          await activateChip();
+          setStatus("正在整片擦除 Flash (约 3.5 秒)...");
+          addLog("Flash Erase All (3.5 sec)...");
+          await writePkts(buildFlashByteCmdPkts(0x06)); // Write Enable
+          await writePkts(buildFlashByteCmdPkts(0x60)); // Chip Erase
+          await delay(3500);
+          setStatus("整片擦除完成");
+          addLog("Flash 整片擦除完成");
+        } catch (err: unknown) {
+          addLog(`擦除失败: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   }
 
   async function handleSoftReset() {
@@ -377,7 +388,7 @@ export function SwsFlasherPage() {
                 variant="subtle"
                 colorPalette="orange"
                 disabled={!opened || busy}
-                onClick={() => void handleEraseAll()}
+                onClick={handleEraseAll}
               >
                 <Icon boxSize="13px">
                   <LuEraser />

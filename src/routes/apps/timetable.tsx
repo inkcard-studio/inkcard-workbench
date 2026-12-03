@@ -32,6 +32,7 @@ import {
   LuTrash2,
   LuX,
 } from "react-icons/lu";
+import { openConfirmDialog } from "~/components/ui/confirm-dialog";
 import { DateField } from "~/components/ui/date-field";
 import { toaster } from "~/components/ui/toaster";
 import { useApp } from "~/features/app-state/use-app";
@@ -266,14 +267,22 @@ export function TimetableAppPage() {
     });
   }
 
-  function clearAllCells() {
-    setRows((prev) =>
-      prev.map((r) => ({
-        ...r,
-        days: r.days.map(() => ({ title: "", highlight: false })) as WeekCells,
-      })),
-    );
-    toaster.create({ title: "已清空全部课程内容", type: "info", duration: 2000 });
+  function handleClearAllCells() {
+    void openConfirmDialog({
+      title: "确认清空课表内容？",
+      description: "将清空当前编辑区全部节次的课程名称（已保存的课表存档不受影响）。",
+      confirmLabel: "确认清空",
+      confirmColorPalette: "red",
+      onConfirm: () => {
+        setRows((prev) =>
+          prev.map((r) => ({
+            ...r,
+            days: r.days.map(() => ({ title: "", highlight: false })) as WeekCells,
+          })),
+        );
+        toaster.create({ title: "已清空全部课程内容", type: "info", duration: 2000 });
+      },
+    });
   }
 
   function applyPreset(preset: TimetableSlot[], name: string) {
@@ -315,9 +324,17 @@ export function TimetableAppPage() {
   }
 
   function handleDeleteSaved(id: string, name: string) {
-    setSavedList((prev) => prev.filter((item) => item.id !== id));
-    if (activeSavedId === id) setActiveSavedId(null);
-    toaster.create({ title: `已删除存档「${name}」`, type: "info", duration: 2000 });
+    void openConfirmDialog({
+      title: `确认删除存档「${name}」？`,
+      description: "删除后该课表存档将从本机浏览器永久移除，无法恢复。",
+      confirmLabel: "确认删除",
+      confirmColorPalette: "red",
+      onConfirm: () => {
+        setSavedList((prev) => prev.filter((item) => item.id !== id));
+        if (activeSavedId === id) setActiveSavedId(null);
+        toaster.create({ title: `已删除存档「${name}」`, type: "info", duration: 2000 });
+      },
+    });
   }
 
   function handleExportJson() {
@@ -640,7 +657,7 @@ export function TimetableAppPage() {
                 h="7"
                 variant="ghost"
                 fontFamily="mono"
-                onClick={clearAllCells}
+                onClick={handleClearAllCells}
               >
                 清空内容
               </Button>

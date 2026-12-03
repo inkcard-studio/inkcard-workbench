@@ -32,6 +32,7 @@ import {
 } from "react-icons/lu";
 import { Navigate, useParams } from "react-router";
 import { AppIcon } from "~/components/icon";
+import { openConfirmDialog } from "~/components/ui/confirm-dialog";
 import { DateField } from "~/components/ui/date-field";
 import { SelectField } from "~/components/ui/select-field";
 import { Tooltip } from "~/components/ui/tooltip";
@@ -322,6 +323,34 @@ export function EditorPage() {
     saveScheme(tpl, name);
   }
 
+  function handleResetCard() {
+    if (!tpl) return;
+    if (isPhoto) {
+      resetValues(tpl);
+      return;
+    }
+    void openConfirmDialog({
+      title: isDraw ? "确认清空画布？" : `确认将「${tpl.title}」恢复默认？`,
+      description: isDraw
+        ? "将清除当前画布上的所有涂鸦笔迹，无法撤销。"
+        : "将重置当前卡片的所有输入内容为默认值（已保存的方案不受影响）。",
+      confirmLabel: isDraw ? "确认清空" : "恢复默认",
+      confirmColorPalette: "red",
+      onConfirm: () => resetValues(tpl),
+    });
+  }
+
+  function handleDeleteScheme(schemeId: string, schemeName: string) {
+    if (!tpl) return;
+    void openConfirmDialog({
+      title: `确认删除方案「${schemeName}」？`,
+      description: "删除后该卡片方案将从本机浏览器移除，无法恢复。",
+      confirmLabel: "确认删除",
+      confirmColorPalette: "red",
+      onConfirm: () => deleteScheme(tpl.id, schemeId),
+    });
+  }
+
   function handlePush() {
     if (!logicCanvasRef.current || !tpl) return;
     const rawHex = buildHardwareBitplanesHex(logicCanvasRef.current, ori, state.flip180, screenProfile);
@@ -562,7 +591,7 @@ export function EditorPage() {
                 {tpl.title}设置
               </Heading>
             </HStack>
-            <Button size="xs" h="7" rounded="md" fontFamily="mono" variant="outline" onClick={() => resetValues(tpl)}>
+            <Button size="xs" h="7" rounded="md" fontFamily="mono" variant="outline" onClick={handleResetCard}>
               {isPhoto ? "重置位置" : isDraw ? "清空画布" : "恢复默认"}
             </Button>
           </HStack>
@@ -635,7 +664,7 @@ export function EditorPage() {
                         {sc.name}
                       </Tag.Label>
                       <Tag.EndElement>
-                        <Tag.CloseTrigger cursor="pointer" onClick={() => deleteScheme(tpl.id, sc.id)} />
+                        <Tag.CloseTrigger cursor="pointer" onClick={() => handleDeleteScheme(sc.id, sc.name)} />
                       </Tag.EndElement>
                     </Tag.Root>
                   ))}

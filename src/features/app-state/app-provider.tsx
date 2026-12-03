@@ -177,8 +177,8 @@ export function AppProvider(props: AppProviderProps) {
           const ts = new Date().toTimeString().slice(0, 8);
           setBleLog((prev) => `[${ts}] Auto-synced device time on connect\n${prev.slice(0, 4000)}`);
         })
-        .catch(() => {
-          /* Ignore transient errors during auto-sync */
+        .catch((err) => {
+          console.warn("Auto-sync device time failed:", err);
         });
     }, 260);
     return () => window.clearTimeout(timer);

@@ -17,6 +17,7 @@ import { useState } from "react";
 import { LuCheck, LuCopy, LuMonitor, LuMoon, LuPencil, LuRefreshCw, LuSun, LuTrash2 } from "react-icons/lu";
 import { DeviceAliasDialog } from "~/components/device-alias-dialog";
 import { SocialLinks } from "~/components/social-links";
+import { openConfirmDialog } from "~/components/ui/confirm-dialog";
 import { toaster } from "~/components/ui/toaster";
 import { PWA_UPDATE_TOAST_ID } from "~/components/web-update-notice";
 import { formatDeviceWithRaw } from "~/features/app-state/device-aliases";
@@ -57,6 +58,16 @@ export function DevicePage() {
   const [copiedLog, setCopiedLog] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [aliasDialogTarget, setAliasDialogTarget] = useState<string | null>(null);
+
+  function handleRemoveDeviceAlias(rawName: string, alias: string) {
+    void openConfirmDialog({
+      title: `确认删除设备备注「${alias}」？`,
+      description: `将移除设备 ${rawName} 的本地备注名称，设备本身不受影响。`,
+      confirmLabel: "确认删除",
+      confirmColorPalette: "red",
+      onConfirm: () => removeDeviceAlias(rawName),
+    });
+  }
 
   const savedAliases = Object.entries(state.deviceAliases);
   const currentBadgeLabel = formatDeviceWithRaw(bleName, deviceAlias, "已连接");
@@ -274,7 +285,7 @@ export function DevicePage() {
                           variant="ghost"
                           color="fg.muted"
                           _hover={{ color: "red.500" }}
-                          onClick={() => removeDeviceAlias(rawName)}
+                          onClick={() => handleRemoveDeviceAlias(rawName, alias)}
                         >
                           <Icon boxSize="12px">
                             <LuTrash2 />

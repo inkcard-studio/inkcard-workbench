@@ -25,6 +25,7 @@ import {
   LuTrash2,
 } from "react-icons/lu";
 import { Link } from "react-router";
+import { openConfirmDialog } from "~/components/ui/confirm-dialog";
 import { toaster } from "~/components/ui/toaster";
 import { useApp } from "~/features/app-state/use-app";
 import { INKAPP_REGISTRY } from "~/features/inkapps/registry";
@@ -122,6 +123,17 @@ export function AppsPage() {
     } finally {
       setActionBusy(false);
     }
+  }
+
+  function handleClearSlot() {
+    if (!canSendBle || actionBusy || uploading) return;
+    void openConfirmDialog({
+      title: "确认清空应用槽？",
+      description: "将擦除设备内已安装的离线应用，清空后如需继续使用请重新部署。",
+      confirmLabel: "确认清空",
+      confirmColorPalette: "red",
+      onConfirm: () => handleCtrl("clear"),
+    });
   }
 
   async function handleCtrl(action: "disable" | "enable" | "clear") {
@@ -485,7 +497,7 @@ export function AppsPage() {
               variant="outline"
               colorPalette="red"
               disabled={!canSendBle || actionBusy || uploading}
-              onClick={() => void handleCtrl("clear")}
+              onClick={handleClearSlot}
             >
               <Icon boxSize="12px">
                 <LuTrash2 />

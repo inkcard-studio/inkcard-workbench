@@ -31,6 +31,7 @@ import { Link, useNavigate } from "react-router";
 import { DeviceAliasDialog } from "~/components/device-alias-dialog";
 import { AppIcon } from "~/components/icon";
 import { SocialLinks } from "~/components/social-links";
+import { openConfirmDialog } from "~/components/ui/confirm-dialog";
 import { useApp } from "~/features/app-state/use-app";
 import { CATEGORIES, getCardById, getSupportedCards, isCardSupportedOnScreen } from "~/features/cards";
 import { DOT_GRID_STYLES, ZED_CARD_SHADOW } from "~/theme";
@@ -105,6 +106,16 @@ export function HomePage() {
   } = useApp();
 
   const [aliasDialogOpen, setAliasDialogOpen] = useState(false);
+
+  function handleDeleteScheme(tplId: string, schemeId: string, schemeName: string) {
+    void openConfirmDialog({
+      title: `确认删除方案「${schemeName}」？`,
+      description: "删除后该卡片方案将从本机浏览器移除，无法恢复。",
+      confirmLabel: "确认删除",
+      confirmColorPalette: "red",
+      onConfirm: () => deleteScheme(tplId, schemeId),
+    });
+  }
 
   const supportedTemplates = useMemo(() => getSupportedCards(screenProfile), [screenProfile]);
 
@@ -682,7 +693,7 @@ export function HomePage() {
                     w="7"
                     variant="ghost"
                     colorPalette="red"
-                    onClick={() => deleteScheme(item.tpl.id, item.scheme.id)}
+                    onClick={() => handleDeleteScheme(item.tpl.id, item.scheme.id, item.scheme.name)}
                   >
                     <Icon boxSize="14px">
                       <LuTrash2 />
