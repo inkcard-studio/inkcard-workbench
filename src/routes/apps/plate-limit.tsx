@@ -18,8 +18,11 @@ import { LuCar, LuChevronLeft, LuChevronRight, LuRefreshCw } from "react-icons/l
 import { DateField } from "~/components/ui/date-field";
 import { useApp } from "~/features/app-state/use-app";
 import { InkAppDeployActions } from "~/features/inkapps/inkapp-deploy-actions";
+import { InkAppOrientationField } from "~/features/inkapps/inkapp-orientation-field";
 import { InkAppPreviewCanvas } from "~/features/inkapps/inkapp-preview-canvas";
 import { InkAppStatsCard } from "~/features/inkapps/inkapp-stats";
+import { InkAppVersionShell } from "~/features/inkapps/inkapp-version-shell";
+import { getInkAppById } from "~/features/inkapps/registry";
 import {
   PLATE_CITY_PRESETS,
   STANDARD_LIMIT_RULES,
@@ -40,8 +43,7 @@ import {
   todayIsoStr,
 } from "~/infra/inkapp/helpers";
 import { runInkVmSimulator } from "~/infra/inkapp/simulator";
-import { SCREEN_PROFILES } from "~/types";
-import type { Orientation, ScreenProfileId } from "~/types";
+import type { Orientation } from "~/types";
 
 const STORAGE_KEY = "inkcard_plate_limit_v1";
 const DISPLAY_DAYS = [1, 2, 3, 4, 5, 6, 0] as const;
@@ -89,14 +91,13 @@ function loadSavedConfig(): SavedPlateLimitConfig {
   }
 }
 
-export function PlateLimitAppPage() {
-  const { state, bleConnected, screenProfile } = useApp();
+function PlateLimitV1Workspace() {
+  const { state, screenProfile } = useApp();
   const deploy = useInkAppDeploy();
 
   const [cfg, setCfg] = useState<SavedPlateLimitConfig>(() => loadSavedConfig());
   const [previewDate, setPreviewDate] = useState(() => todayIsoStr());
   const [tzOffsetMin] = useState(() => -new Date().getTimezoneOffset());
-  const [manualScreenId, setManualScreenId] = useState<ScreenProfileId>(screenProfile.id);
   const [fontsReady, setFontsReady] = useState(() => areBitmapFontsReady());
 
   useEffect(() => {
@@ -118,7 +119,7 @@ export function PlateLimitAppPage() {
     };
   }, [fontsReady]);
 
-  const activeScreen = bleConnected ? screenProfile : (SCREEN_PROFILES[manualScreenId] ?? SCREEN_PROFILES["213"]);
+  const activeScreen = screenProfile;
 
   const packed = useMemo(
     () =>
@@ -170,7 +171,7 @@ export function PlateLimitAppPage() {
   }
 
   return (
-    <SimpleGrid as="main" columns={{ base: 1, lg: 2 }} gap={{ base: "4", lg: "5" }} alignItems="start">
+    <SimpleGrid columns={{ base: 1, lg: 2 }} gap={{ base: "4", lg: "5" }} alignItems="start">
       {/* Left: Live InkVM Preview */}
       <Card.Root bg="bg.surface" borderColor="border.card" rounded="lg">
         <Card.Body p="4" gap="3.5">
@@ -271,6 +272,11 @@ export function PlateLimitAppPage() {
           <Heading as="h2" fontFamily="serif" size="sm" fontWeight="semibold">
             车辆与限行规则配置
           </Heading>
+
+          <InkAppOrientationField
+            value={cfg.orientation}
+            onChange={(orientation) => updateCfg({ orientation })}
+          />
 
           <SimpleGrid columns={{ base: 1, sm: 2 }} gap="3">
             <Field.Root>
@@ -395,65 +401,6 @@ export function PlateLimitAppPage() {
             </SimpleGrid>
           </Stack>
 
-          <SimpleGrid columns={!bleConnected ? 2 : 1} gap="2">
-            <Stack gap="1">
-              <Text fontSize="xs" color="fg.muted">
-                显示方向
-              </Text>
-              <HStack gap="1.5">
-                <Button
-                  flex="1"
-                  size="xs"
-                  h="7"
-                  rounded="md"
-                  fontFamily="mono"
-                  variant={cfg.orientation === "landscape" ? "solid" : "outline"}
-                  colorPalette={cfg.orientation === "landscape" ? "red" : "gray"}
-                  onClick={() => updateCfg({ orientation: "landscape" })}
-                >
-                  横屏
-                </Button>
-                <Button
-                  flex="1"
-                  size="xs"
-                  h="7"
-                  rounded="md"
-                  fontFamily="mono"
-                  variant={cfg.orientation === "portrait" ? "solid" : "outline"}
-                  colorPalette={cfg.orientation === "portrait" ? "red" : "gray"}
-                  onClick={() => updateCfg({ orientation: "portrait" })}
-                >
-                  竖屏
-                </Button>
-              </HStack>
-            </Stack>
-
-            {!bleConnected && (
-              <Stack gap="1">
-                <Text fontSize="xs" color="fg.muted">
-                  预览屏幕
-                </Text>
-                <HStack gap="1.5">
-                  {(["213", "290"] as const).map((id) => (
-                    <Button
-                      key={id}
-                      flex="1"
-                      size="xs"
-                      h="7"
-                      rounded="md"
-                      fontFamily="mono"
-                      variant={manualScreenId === id ? "solid" : "outline"}
-                      colorPalette={manualScreenId === id ? "red" : "gray"}
-                      onClick={() => setManualScreenId(id)}
-                    >
-                      {SCREEN_PROFILES[id].shortLabel}
-                    </Button>
-                  ))}
-                </HStack>
-              </Stack>
-            )}
-          </SimpleGrid>
-
           <InkAppDeployActions
             canSendBle={deploy.canSendBle}
             isVirtualDevice={deploy.isVirtualDevice}
@@ -471,4 +418,10 @@ export function PlateLimitAppPage() {
       </Card.Root>
     </SimpleGrid>
   );
+}
+
+const PLATE_LIMIT_APP_META = getInkAppById("plate-limit");
+
+export function PlateLimitAppPage() {
+  return <InkAppVersionShell app={PLATE_LIMIT_APP_META} renderVersion={() => <PlateLimitV1Workspace />} />;
 }

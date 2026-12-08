@@ -205,25 +205,21 @@ export function HomePage() {
             </Button>
 
             {ENABLE_VIRTUAL_DEVICE && (
-              <SimpleGrid columns={2} gap="2">
-                {Object.values(SCREEN_PROFILES).map((profile) => (
-                  <Button
-                    key={profile.id}
-                    size="sm"
-                    h="9"
-                    rounded="md"
-                    fontFamily="mono"
-                    variant="outline"
-                    bg="bg.surface"
-                    onClick={() => connectVirtualDevice(profile.id)}
-                  >
-                    <Icon boxSize="13px">
-                      <LuMonitor />
-                    </Icon>
-                    体验虚拟 {profile.shortLabel}
-                  </Button>
-                ))}
-              </SimpleGrid>
+              <Button
+                w="full"
+                size="sm"
+                h="9"
+                rounded="md"
+                fontFamily="mono"
+                variant="outline"
+                bg="bg.surface"
+                onClick={() => connectVirtualDevice(screenProfile.id)}
+              >
+                <Icon boxSize="13px">
+                  <LuMonitor />
+                </Icon>
+                使用虚拟设备体验
+              </Button>
             )}
 
             {toastKind === "err" && toastMsg && (
@@ -433,26 +429,21 @@ export function HomePage() {
             {ENABLE_VIRTUAL_DEVICE && (
               <HStack w="full" justify="space-between" gap="2" flexWrap="wrap">
                 <Text fontSize="xs" color="fg.muted">
-                  无硬件？使用虚拟设备体验：
+                  无硬件？可在顶栏随时切换屏幕与固件版本：
                 </Text>
-                <HStack gap="1.5">
-                  {Object.values(SCREEN_PROFILES).map((profile) => (
-                    <Button
-                      key={profile.id}
-                      size="xs"
-                      h="7"
-                      rounded="md"
-                      fontFamily="mono"
-                      variant="outline"
-                      onClick={() => connectVirtualDevice(profile.id)}
-                    >
-                      <Icon boxSize="12px">
-                        <LuMonitor />
-                      </Icon>
-                      虚拟 {profile.shortLabel}
-                    </Button>
-                  ))}
-                </HStack>
+                <Button
+                  size="xs"
+                  h="7"
+                  rounded="md"
+                  fontFamily="mono"
+                  variant="outline"
+                  onClick={() => connectVirtualDevice(screenProfile.id)}
+                >
+                  <Icon boxSize="12px">
+                    <LuMonitor />
+                  </Icon>
+                  使用虚拟设备体验
+                </Button>
               </HStack>
             )}
 

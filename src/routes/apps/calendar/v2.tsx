@@ -9,22 +9,21 @@ import {
   Input,
   SimpleGrid,
   Stack,
-  Text,
 } from "@chakra-ui/react";
 import { useEffect, useMemo, useState } from "react";
 import { LuCalendar } from "react-icons/lu";
 import { DateField } from "~/components/ui/date-field";
 import { useApp } from "~/features/app-state/use-app";
-import { buildAutoCalendarApp } from "~/features/inkapps/calendar-app";
+import { buildAutoCalendarV2App } from "~/features/inkapps/calendar-app";
 import { InkAppDeployActions } from "~/features/inkapps/inkapp-deploy-actions";
+import { InkAppOrientationField } from "~/features/inkapps/inkapp-orientation-field";
 import { InkAppPreviewCanvas } from "~/features/inkapps/inkapp-preview-canvas";
 import { InkAppStatsCard } from "~/features/inkapps/inkapp-stats";
 import { useInkAppDeploy } from "~/features/inkapps/use-inkapp-deploy";
 import { areBitmapFontsReady, preloadBitmapFonts } from "~/infra/canvas/bitmap-font";
 import { addDaysIso, isoDateToUnixNoon, todayIsoStr } from "~/infra/inkapp/helpers";
 import { runInkVmSimulator } from "~/infra/inkapp/simulator";
-import { SCREEN_PROFILES } from "~/types";
-import type { Orientation, ScreenProfileId } from "~/types";
+import type { Orientation } from "~/types";
 
 function nextMonthFirstIso(baseIso: string): string {
   const [y, m] = baseIso.split("-").map(Number);
@@ -32,15 +31,14 @@ function nextMonthFirstIso(baseIso: string): string {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-01`;
 }
 
-export function CalendarAppPage() {
-  const { state, bleConnected, screenProfile } = useApp();
+export function CalendarV2Workspace() {
+  const { state, screenProfile } = useApp();
   const deploy = useInkAppDeploy();
 
-  const [orientation, setOrientation] = useState<Orientation>("portrait");
-  const [footerText, setFooterText] = useState("INKCARD · 每日自动翻页");
+  const [orientation, setOrientation] = useState<Orientation>("landscape");
+  const [footerText, setFooterText] = useState("INKCARD · 农历日历");
   const [previewDate, setPreviewDate] = useState(() => todayIsoStr());
   const [tzOffsetMin] = useState(() => -new Date().getTimezoneOffset());
-  const [manualScreenId, setManualScreenId] = useState<ScreenProfileId>(screenProfile.id);
   const [fontsReady, setFontsReady] = useState(() => areBitmapFontsReady());
 
   useEffect(() => {
@@ -54,35 +52,40 @@ export function CalendarAppPage() {
     };
   }, [fontsReady]);
 
-  const activeScreen = bleConnected ? screenProfile : (SCREEN_PROFILES[manualScreenId] ?? SCREEN_PROFILES["213"]);
-
   const packed = useMemo(
     () =>
-      buildAutoCalendarApp({
+      buildAutoCalendarV2App({
         theme: "red",
         footerText,
-        screen: activeScreen,
+        screen: screenProfile,
         orientation,
         bitmapFontsReady: fontsReady,
       }),
-    [footerText, activeScreen, orientation, fontsReady],
+    [footerText, screenProfile, orientation, fontsReady],
   );
 
   const simResult = useMemo(() => {
     const unixTs = isoDateToUnixNoon(previewDate, tzOffsetMin);
     return runInkVmSimulator({
       bundle: packed.bundle,
-      visibleW: activeScreen.visibleW,
-      hwW: activeScreen.hwW,
-      height: activeScreen.height,
+      visibleW: screenProfile.visibleW,
+      hwW: screenProfile.hwW,
+      height: screenProfile.height,
       unixTs,
       tzOffsetMin,
     });
-  }, [packed.bundle, activeScreen, previewDate, tzOffsetMin]);
+  }, [packed.bundle, screenProfile, previewDate, tzOffsetMin]);
+
+  const handleDeploy = () => {
+    void deploy.deployBundle(packed.bundle, "自动日历 v2", "2.2.0");
+  };
+
+  const handleDownload = () => {
+    deploy.downloadBundle(packed.bundle, `inkapp-calendar-v2-${screenProfile.id}-${orientation}.inkapp`);
+  };
 
   return (
-    <SimpleGrid as="main" columns={{ base: 1, lg: 2 }} gap={{ base: "4", lg: "5" }} alignItems="start">
-      {/* Left: Live InkVM Simulator Preview */}
+    <SimpleGrid columns={{ base: 1, lg: 2 }} gap={{ base: "4", lg: "5" }} alignItems="start">
       <Card.Root bg="bg.surface" borderColor="border.card" rounded="lg">
         <Card.Body p="4" gap="3.5">
           <HStack justify="space-between" gap="2" flexWrap="wrap">
@@ -90,7 +93,7 @@ export function CalendarAppPage() {
               <Icon boxSize="15px" color="brand.solid">
                 <LuCalendar />
               </Icon>
-              <Heading as="h2" fontFamily="serif" size="sm" fontWeight="semibold">
+              <Heading as="h3" fontFamily="serif" size="sm" fontWeight="semibold">
                 VM 实时模拟预览
               </Heading>
             </HStack>
@@ -101,21 +104,21 @@ export function CalendarAppPage() {
                 </Badge>
               )}
               <Badge size="xs" variant="subtle" colorPalette="green" fontFamily="mono" rounded="sm">
-                {activeScreen.label}
+                {screenProfile.label}
               </Badge>
             </HStack>
           </HStack>
 
           <InkAppPreviewCanvas
             simResult={simResult}
-            screen={activeScreen}
+            screen={screenProfile}
             landscape={orientation === "landscape"}
           />
 
           <Stack gap="2">
             <Field.Root>
               <Field.Label fontSize="xs" color="fg.muted">
-                模拟任意日期（实时执行字节码渲染）
+                模拟任意日期（实时执行字节码解码农历与节气）
               </Field.Label>
               <DateField size="sm" value={previewDate} onChange={(v) => setPreviewDate(v || todayIsoStr())} />
             </Field.Root>
@@ -152,9 +155,18 @@ export function CalendarAppPage() {
                 h="6"
                 variant="outline"
                 fontFamily="mono"
-                onClick={() => setPreviewDate("2024-02-29")}
+                onClick={() => setPreviewDate("2025-07-25")}
               >
-                闰年 2/29
+                闰六月
+              </Button>
+              <Button
+                size="2xs"
+                h="6"
+                variant="outline"
+                fontFamily="mono"
+                onClick={() => setPreviewDate("2025-01-05")}
+              >
+                小寒节气
               </Button>
             </HStack>
           </Stack>
@@ -163,66 +175,13 @@ export function CalendarAppPage() {
         </Card.Body>
       </Card.Root>
 
-      {/* Right: Config & Deploy */}
       <Card.Root bg="bg.surface" borderColor="border.card" rounded="lg">
         <Card.Body p="4" gap="3.5">
-          <Heading as="h2" fontFamily="serif" size="sm" fontWeight="semibold">
+          <Heading as="h3" fontFamily="serif" size="sm" fontWeight="semibold">
             应用配置与打包部署
           </Heading>
 
-          {!bleConnected && (
-            <Stack gap="1.5">
-              <Text fontSize="xs" color="fg.muted">
-                目标屏幕规格（未连接时可手动切换预览）
-              </Text>
-              <SimpleGrid columns={2} gap="2">
-                {(["213", "290"] as const).map((id) => (
-                  <Button
-                    key={id}
-                    size="xs"
-                    h="7"
-                    rounded="md"
-                    fontFamily="mono"
-                    variant={manualScreenId === id ? "solid" : "outline"}
-                    colorPalette={manualScreenId === id ? "red" : "gray"}
-                    onClick={() => setManualScreenId(id)}
-                  >
-                    {SCREEN_PROFILES[id].label}
-                  </Button>
-                ))}
-              </SimpleGrid>
-            </Stack>
-          )}
-
-          <Stack gap="1.5">
-            <Text fontSize="xs" color="fg.muted">
-              显示方向
-            </Text>
-            <SimpleGrid columns={2} gap="2">
-              <Button
-                size="xs"
-                h="7"
-                rounded="md"
-                fontFamily="mono"
-                variant={orientation === "portrait" ? "solid" : "outline"}
-                colorPalette={orientation === "portrait" ? "red" : "gray"}
-                onClick={() => setOrientation("portrait")}
-              >
-                竖屏（立放）
-              </Button>
-              <Button
-                size="xs"
-                h="7"
-                rounded="md"
-                fontFamily="mono"
-                variant={orientation === "landscape" ? "solid" : "outline"}
-                colorPalette={orientation === "landscape" ? "red" : "gray"}
-                onClick={() => setOrientation("landscape")}
-              >
-                横屏（横放）
-              </Button>
-            </SimpleGrid>
-          </Stack>
+          <InkAppOrientationField value={orientation} onChange={setOrientation} />
 
           <Field.Root>
             <Field.Label fontSize="xs" color="fg.muted">
@@ -234,7 +193,7 @@ export function CalendarAppPage() {
               bg="bg.inset"
               maxLength={20}
               value={footerText}
-              placeholder="INKCARD · 每日自动翻页"
+              placeholder="INKCARD · 农历日历"
               onChange={(e) => setFooterText(e.target.value)}
             />
           </Field.Root>
@@ -246,11 +205,9 @@ export function CalendarAppPage() {
             deploying={deploy.deploying}
             deployPct={deploy.deployPct}
             busyText={deploy.busyText}
-            appLabel="自动日历"
-            onDeploy={() => void deploy.deployBundle(packed.bundle, "自动日历")}
-            onDownload={() =>
-              deploy.downloadBundle(packed.bundle, `inkapp-calendar-${activeScreen.id}-${orientation}.inkapp`)
-            }
+            appLabel="自动日历 v2"
+            onDeploy={handleDeploy}
+            onDownload={handleDownload}
           />
         </Card.Body>
       </Card.Root>

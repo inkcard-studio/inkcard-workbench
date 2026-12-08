@@ -28,9 +28,15 @@ import { Link } from "react-router";
 import { openConfirmDialog } from "~/components/ui/confirm-dialog";
 import { toaster } from "~/components/ui/toaster";
 import { useApp } from "~/features/app-state/use-app";
-import { INKAPP_REGISTRY } from "~/features/inkapps/registry";
+import { INKAPP_REGISTRY, resolveLatestCompatibleVersion } from "~/features/inkapps/registry";
 import type { InkAppSlotInfo } from "~/infra/ble/ble";
-import { validateInkAppBundle } from "~/infra/inkapp/helpers";
+import {
+  formatFirmwareRange,
+  getMinFirmwareForFormat,
+  isFirmwareCompatible,
+  isFirmwareInRange,
+  validateInkAppBundle,
+} from "~/infra/inkapp/helpers";
 import { simUnixToDate } from "~/infra/inkapp/simulator";
 import { DOT_GRID_STYLES } from "~/theme";
 
@@ -43,7 +49,7 @@ const APP_STATE_LABELS: Record<number, { label: string; color: string }> = {
 };
 
 export function AppsPage() {
-  const { ble, bleConnected, isVirtualDevice, uploading } = useApp();
+  const { ble, bleConnected, isVirtualDevice, uploading, firmwareVersion } = useApp();
   const canSendBle = bleConnected && !isVirtualDevice;
 
   const [slotInfo, setSlotInfo] = useState<InkAppSlotInfo | null>(null);
@@ -198,6 +204,16 @@ export function AppsPage() {
       toaster.create({ title: check.error, type: "error", duration: 4000, closable: true });
       return;
     }
+    const requiredMinFw = getMinFirmwareForFormat(check.formatVer);
+    if (firmwareVersion && !isFirmwareCompatible(firmwareVersion, requiredMinFw)) {
+      toaster.create({
+        title: `该应用包（格式 v${check.formatVer}）需要固件 v${requiredMinFw} 及以上（当前设备为 ${firmwareVersion}），请先在「BLE OTA」升级固件`,
+        type: "error",
+        duration: 5000,
+        closable: true,
+      });
+      return;
+    }
 
     setActionBusy(true);
     setUploadPct(2);
@@ -255,6 +271,9 @@ export function AppsPage() {
         <SimpleGrid columns={{ base: 1, sm: 2, lg: 3 }} gap={{ base: "3", md: "4" }}>
           {INKAPP_REGISTRY.map((app) => {
             const AppIconComp = app.icon;
+            const connectedFw = bleConnected ? firmwareVersion : null;
+            const supported = !connectedFw || isFirmwareInRange(connectedFw, app.fwRange);
+            const matchedVer = supported ? resolveLatestCompatibleVersion(app.versions, connectedFw) : null;
             return (
               <Card.Root
                 key={app.id}
@@ -296,9 +315,23 @@ export function AppsPage() {
                         {app.desc}
                       </Text>
                     </Box>
-                    <Badge size="xs" variant="outline" fontFamily="mono" rounded="sm" alignSelf="flex-start">
-                      {app.tag}
-                    </Badge>
+                    <HStack gap="1.5" flexWrap="wrap">
+                      <Badge size="xs" variant="outline" fontFamily="mono" rounded="sm">
+                        {app.tag}
+                      </Badge>
+                      <Badge size="xs" variant="outline" fontFamily="mono" rounded="sm">
+                        FW {formatFirmwareRange(app.fwRange)}
+                      </Badge>
+                      {matchedVer ? (
+                        <Badge size="xs" variant="subtle" colorPalette="purple" fontFamily="mono" rounded="sm">
+                          v{matchedVer.appVer}
+                        </Badge>
+                      ) : (
+                        <Badge size="xs" variant="subtle" colorPalette="orange" fontFamily="mono" rounded="sm">
+                          当前固件不可用
+                        </Badge>
+                      )}
+                    </HStack>
                   </Card.Body>
                 </Link>
               </Card.Root>

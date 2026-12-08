@@ -50,6 +50,8 @@ export function Topbar() {
     bleConnected,
     bleConnecting,
     isVirtualDevice,
+    setVirtualScreenSize,
+    setVirtualFirmwareVersion,
     disconnectDevice,
     bleName,
     deviceAlias,
@@ -365,6 +367,48 @@ export function Topbar() {
                                 {firmwareVersion || "未读取"}
                               </Text>
                             </HStack>
+                            {import.meta.env.DEV && isVirtualDevice && (
+                              <Stack gap="1.5" pt="0.5">
+                                <HStack justify="space-between" fontSize="xs">
+                                  <Text color="fg.muted">模拟屏幕</Text>
+                                  <HStack gap="1">
+                                    {(["213", "290"] as const).map((id) => (
+                                      <Button
+                                        key={id}
+                                        size="2xs"
+                                        h="5"
+                                        px="1.5"
+                                        fontFamily="mono"
+                                        variant={screenProfile.id === id ? "solid" : "outline"}
+                                        colorPalette={screenProfile.id === id ? "red" : "gray"}
+                                        onClick={() => setVirtualScreenSize(id)}
+                                      >
+                                        {id === "213" ? '2.13"' : '2.9"'}
+                                      </Button>
+                                    ))}
+                                  </HStack>
+                                </HStack>
+                                <HStack justify="space-between" fontSize="xs">
+                                  <Text color="fg.muted">模拟固件</Text>
+                                  <HStack gap="1">
+                                    {(["v1.9", "v2.1.1", "v2.2.0"] as const).map((ver) => (
+                                      <Button
+                                        key={ver}
+                                        size="2xs"
+                                        h="5"
+                                        px="1.5"
+                                        fontFamily="mono"
+                                        variant={firmwareVersion === ver ? "solid" : "outline"}
+                                        colorPalette={firmwareVersion === ver ? "red" : "gray"}
+                                        onClick={() => setVirtualFirmwareVersion(ver)}
+                                      >
+                                        {ver}
+                                      </Button>
+                                    ))}
+                                  </HStack>
+                                </HStack>
+                              </Stack>
+                            )}
                           </Stack>
 
                           <SimpleGrid columns={2} gap="2">

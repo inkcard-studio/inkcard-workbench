@@ -75,6 +75,12 @@ export class BitmapFont {
     return null;
   }
 
+  getGlyphPixel(g: GlyphMetrics, col: number, row: number): boolean {
+    if (col < 0 || row < 0 || col >= g.bbw || row >= g.bbh) return false;
+    const bitIdx = row * g.bbw + col;
+    return (this.blob[g.bitmapOffset + (bitIdx >>> 3)] & (0x80 >>> (bitIdx & 7))) !== 0;
+  }
+
   measureWidth(text: string, scale = 1): number {
     const s = Math.max(1, Math.round(scale));
     let width = 0;

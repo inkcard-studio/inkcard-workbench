@@ -35,7 +35,9 @@ export interface AppContextValue {
   bleConnected: boolean;
   bleConnecting: boolean;
   isVirtualDevice: boolean;
-  connectVirtualDevice: (screenSize: "213" | "290") => void;
+  connectVirtualDevice: (screenSize: "213" | "290", fwVersion?: string) => void;
+  setVirtualScreenSize: (screenSize: "213" | "290") => void;
+  setVirtualFirmwareVersion: (fwVersion: string) => void;
   disconnectDevice: () => Promise<void>;
   bleName: string;
   deviceAlias: string;

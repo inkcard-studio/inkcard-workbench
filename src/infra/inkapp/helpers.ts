@@ -3,6 +3,7 @@ import {
   DATE_FIELD,
   INKAPP_ASSET_ENTRY_SIZE,
   INKAPP_FORMAT_VER,
+  INKAPP_FORMAT_VER_MIN,
   INKAPP_HEADER_SIZE,
   INKAPP_MAGIC,
   INKAPP_SLOT_MAX_BYTES,
@@ -88,6 +89,7 @@ export function emitDailyGuardEpilogue(b: BytecodeBuilder, skipDrawPatch: number
 export type InkAppValidationResult =
   | {
       ok: true;
+      formatVer: number;
       appVer: number;
       totalLen: number;
       codeLen: number;
@@ -110,7 +112,7 @@ export function validateInkAppBundle(bundle: Uint8Array): InkAppValidationResult
     return { ok: false, error: "文件魔数无效（非 INKA 格式）" };
   }
   const formatVer = dv.getUint16(4, true);
-  if (formatVer !== INKAPP_FORMAT_VER) {
+  if (formatVer < INKAPP_FORMAT_VER_MIN || formatVer > INKAPP_FORMAT_VER) {
     return { ok: false, error: `不支持的 InkApp 格式版本 v${formatVer}` };
   }
   const appVer = dv.getUint16(6, true);
@@ -138,7 +140,61 @@ export function validateInkAppBundle(bundle: Uint8Array): InkAppValidationResult
   if (actualCrc !== payloadCrc) {
     return { ok: false, error: "载荷 CRC32 校验失败，文件可能已损坏" };
   }
-  return { ok: true, appVer, totalLen, codeLen, assetCount, flags };
+  return { ok: true, formatVer, appVer, totalLen, codeLen, assetCount, flags };
+}
+
+export const INKAPP_FORMAT_MIN_FW: Record<number, string> = {
+  1: "2.0.0",
+  2: "2.2.0",
+};
+
+export function parseFirmwareVersion(version: string | null | undefined): [number, number, number] | null {
+  if (!version) return null;
+  const m = version.trim().match(/^v?(\d+)\.(\d+)(?:\.(\d+))?/i);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), m[3] ? Number(m[3]) : 0];
+}
+
+export function compareFirmwareVersion(a: string, b: string): number {
+  const pa = parseFirmwareVersion(a);
+  const pb = parseFirmwareVersion(b);
+  if (!pa || !pb) return 0;
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  }
+  return 0;
+}
+
+export interface FirmwareRange {
+  min: string;
+  max?: string;
+}
+
+export function isFirmwareInRange(deviceFw: string | null | undefined, range: FirmwareRange): boolean {
+  const parsed = parseFirmwareVersion(deviceFw);
+  const parsedMin = parseFirmwareVersion(range.min);
+  if (!parsed || !parsedMin) return false;
+  if (compareFirmwareVersion(deviceFw!, range.min) < 0) return false;
+  if (range.max) {
+    if (!parseFirmwareVersion(range.max)) return false;
+    if (compareFirmwareVersion(deviceFw!, range.max) > 0) return false;
+  }
+  return true;
+}
+
+export function formatFirmwareRange(range: FirmwareRange): string {
+  const minLabel = range.min.startsWith("v") ? range.min : `v${range.min}`;
+  if (!range.max) return `${minLabel}+`;
+  const maxLabel = range.max.startsWith("v") ? range.max : `v${range.max}`;
+  return minLabel === maxLabel ? minLabel : `${minLabel} ~ ${maxLabel}`;
+}
+
+export function isFirmwareCompatible(deviceFw: string | null | undefined, minFw: string): boolean {
+  return isFirmwareInRange(deviceFw, { min: minFw });
+}
+
+export function getMinFirmwareForFormat(formatVer: number): string {
+  return INKAPP_FORMAT_MIN_FW[formatVer] ?? "2.2.0";
 }
 
 /* Shared ISO date helpers for InkApp preview pages */

@@ -361,7 +361,7 @@ export function AppProvider(props: AppProviderProps) {
     const deviceAlias = bleConnected && !isVirtualDevice && bleName ? getDeviceAlias(bleName) : "";
     const deviceDisplayName = bleConnected ? formatDeviceLabel(bleName, deviceAlias, "已连接") : "";
 
-    const connectVirtualDevice = (screenSize: ScreenProfileId) => {
+    const connectVirtualDevice = (screenSize: ScreenProfileId, fwVersion = "v2.2.0") => {
       const profile = SCREEN_PROFILES[screenSize];
       setState((prev) => (prev.screenSize === screenSize ? prev : { ...prev, screenSize }));
       setIsVirtualDevice(true);
@@ -369,13 +369,26 @@ export function AppProvider(props: AppProviderProps) {
       setBleConnecting(false);
       setBleName(`虚拟价签 ${profile.shortLabel}`);
       setBattery({ mv: 3020, pct: 95, low: false });
-      setFirmwareVersion("v1.9");
+      setFirmwareVersion(fwVersion);
       const ts = new Date().toTimeString().slice(0, 8);
       setBleLog(
-        (prev) => `[${ts}] [虚拟设备] 已连接 ${profile.label}（仅本地预览，不支持真实发送）\n${prev.slice(0, 4000)}`,
+        (prev) =>
+          `[${ts}] [虚拟设备] 已连接 ${profile.label} (${fwVersion}，仅本地预览，不支持真实发送)\n${prev.slice(0, 4000)}`,
       );
       setToastMsg("虚拟设备已就绪 · 仅支持本地预览，不支持真实发送");
       setToastKind("");
+    };
+
+    const setVirtualScreenSize = (screenSize: ScreenProfileId) => {
+      if (!isVirtualDevice) return;
+      const profile = SCREEN_PROFILES[screenSize];
+      setState((prev) => (prev.screenSize === screenSize ? prev : { ...prev, screenSize }));
+      setBleName(`虚拟价签 ${profile.shortLabel}`);
+    };
+
+    const setVirtualFirmwareVersion = (fwVersion: string) => {
+      if (!isVirtualDevice) return;
+      setFirmwareVersion(fwVersion);
     };
 
     const disconnectDevice = async () => {
@@ -422,6 +435,8 @@ export function AppProvider(props: AppProviderProps) {
       bleConnecting,
       isVirtualDevice,
       connectVirtualDevice,
+      setVirtualScreenSize,
+      setVirtualFirmwareVersion,
       disconnectDevice,
       bleName,
       deviceAlias,

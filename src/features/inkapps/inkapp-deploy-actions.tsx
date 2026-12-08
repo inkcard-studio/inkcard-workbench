@@ -1,5 +1,6 @@
 import { Alert, Button, HStack, Icon, Progress, Stack, Text } from "@chakra-ui/react";
-import { LuDownload, LuUpload } from "react-icons/lu";
+import { LuArrowUpRight, LuDownload, LuUpload } from "react-icons/lu";
+import { useNavigate } from "react-router";
 
 export interface InkAppDeployActionsProps {
   canSendBle: boolean;
@@ -9,6 +10,7 @@ export interface InkAppDeployActionsProps {
   deployPct: number;
   busyText: string;
   appLabel: string;
+  incompatibleReason?: string | null;
   onDeploy: () => void;
   onDownload: () => void;
 }
@@ -22,9 +24,17 @@ export function InkAppDeployActions(props: InkAppDeployActionsProps) {
     deployPct,
     busyText,
     appLabel,
+    incompatibleReason,
     onDeploy,
     onDownload,
   } = props;
+  const navigate = useNavigate();
+
+  const handleGoOta = () => {
+    void navigate("/tools/ota");
+  };
+
+  const deployDisabled = !canSendBle || deploying || uploading || Boolean(incompatibleReason);
 
   return (
     <Stack gap="2.5">
@@ -51,7 +61,7 @@ export function InkAppDeployActions(props: InkAppDeployActionsProps) {
           colorPalette="red"
           loading={deploying}
           loadingText="部署中"
-          disabled={!canSendBle || deploying || uploading}
+          disabled={deployDisabled}
           onClick={onDeploy}
         >
           <Icon boxSize="14px">
@@ -73,6 +83,23 @@ export function InkAppDeployActions(props: InkAppDeployActionsProps) {
           导出
         </Button>
       </HStack>
+
+      {incompatibleReason && (
+        <Alert.Root status="warning" size="sm" rounded="md">
+          <Alert.Indicator />
+          <Stack gap="1.5" flex="1">
+            <Alert.Title fontSize="xs">{incompatibleReason}</Alert.Title>
+            <HStack>
+              <Button size="2xs" h="6" variant="outline" colorPalette="orange" fontFamily="mono" onClick={handleGoOta}>
+                前往 BLE OTA 升级固件
+                <Icon boxSize="12px">
+                  <LuArrowUpRight />
+                </Icon>
+              </Button>
+            </HStack>
+          </Stack>
+        </Alert.Root>
+      )}
 
       {!canSendBle && (
         <Alert.Root status="info" size="sm" rounded="md">

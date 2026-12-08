@@ -1,5 +1,6 @@
 import { centeredBaselineY } from "~/features/cards/helpers";
-import { drawCondensedDigitsCentered, pixelFont, renderWithBitmapFont } from "~/infra/canvas/canvas";
+import { pixelFont, renderWithBitmapFont } from "~/infra/canvas/canvas";
+import { drawBakedDigitsCentered } from "~/infra/canvas/pixel-display-digits";
 import {
   emitDailyGuardEpilogue,
   emitDailyGuardPrologue,
@@ -149,12 +150,11 @@ function buildWeekdayAsset(
   }
 
   const plateDisplay = opts.plateText.trim() || `尾号 ${opts.myTailDigit}`;
-  const todayDigitsLabel = todayDigits.length > 0 ? todayDigits.join(" / ") : "不限行";
   const tomorrowSummary =
     tomorrowDigits.length > 0
       ? tomorrowRestricted
         ? `! 明日限行你的车牌 (${tomorrowDigits.join("/")})`
-        : `明日·${WEEKDAY_SHORT[tomorrow]} 限行 ${tomorrowDigits.join(" / ")}`
+        : `明日·${WEEKDAY_SHORT[tomorrow]} 限行 ${tomorrowDigits.join("/")}`
       : `明日·${WEEKDAY_SHORT[tomorrow]} 不限行`;
 
   const cx = Math.floor(m.logicalW / 2);
@@ -176,41 +176,54 @@ function buildWeekdayAsset(
     renderWithBitmapFont(ctx, (rctx) => {
       rctx.textBaseline = "alphabetic";
 
-      // Header left: ! 今日限行 · 周X
+      // Header left: ! 今日限行·周X (landscape) / 今日限行·周X (portrait, avoids colliding with MM-DD)
       rctx.fillStyle = "#FFFFFF";
       rctx.font = pixelFont(12);
       rctx.textAlign = "left";
-      rctx.fillText(`! 今日限行·${WEEKDAY_SHORT[wday]}`, 6, centeredBaselineY(0, m.headerH, 12));
+      const alertHeader = m.landscape
+        ? `! 今日限行·${WEEKDAY_SHORT[wday]}`
+        : `限行·${WEEKDAY_SHORT[wday]}`;
+      rctx.fillText(
+        truncateToWidth(rctx, alertHeader, m.dateX - 10),
+        6,
+        centeredBaselineY(0, m.headerH, 12),
+      );
 
       if (m.landscape) {
-        // Left: big white banner "今日限行" + plate
-        const bannerW = m.logicalW - 24;
-        const bannerH = 22;
-        const bannerY = m.headerH + 12;
+        // Big white banner "今日限行 · 请勿驾车" (16px) + plate (16px) + tomorrow (12px)
+        const frameTop = m.headerH + 6;
+        const frameBottom = m.logicalH - 7;
+        const bannerW = m.logicalW - 22;
+        const bannerH = 26;
+        const bannerY = frameTop + 6;
         rctx.fillStyle = "#FFFFFF";
-        rctx.fillRect(12, bannerY, bannerW, bannerH);
+        rctx.fillRect(11, bannerY, bannerW, bannerH);
         rctx.fillStyle = "#C8232C";
-        rctx.font = pixelFont(12);
+        rctx.font = pixelFont(16);
         rctx.textAlign = "center";
-        rctx.fillText("★ 今日限行 · 请勿驾车 ★", cx, centeredBaselineY(bannerY, bannerY + bannerH, 12));
+        rctx.fillText("今日限行 · 请勿驾车", cx, centeredBaselineY(bannerY, bannerY + bannerH, 16));
 
-        // Center: plate + tail digits
+        // Bottom: tomorrow summary (12px) anchored inside frame bottom
+        const bottomBaseY = frameBottom - 6;
+        // Center: plate + tail digits (16px) vertically centered between banner and bottom summary
+        const midBaseY = centeredBaselineY(bannerY + bannerH, bottomBaseY - 12, 16);
         rctx.fillStyle = "#FFFFFF";
-        rctx.font = pixelFont(12);
+        rctx.font = pixelFont(16);
         rctx.fillText(
-          truncateToWidth(rctx, `${plateDisplay}  限尾号 ${todayDigitsLabel}`, m.logicalW - 22),
+          truncateToWidth(rctx, `${plateDisplay} 限尾号 ${todayDigits.join("/")}`, m.logicalW - 20),
           cx,
-          bannerY + bannerH + 20,
+          midBaseY,
         );
 
-        // Bottom: tomorrow summary
-        rctx.font = pixelFont(10);
-        rctx.fillText(truncateToWidth(rctx, tomorrowSummary, m.logicalW - 22), cx, m.logicalH - 12);
+        rctx.font = pixelFont(12);
+        rctx.fillText(truncateToWidth(rctx, tomorrowSummary, m.logicalW - 20), cx, bottomBaseY);
       } else {
-        // Portrait alert
+        // Portrait alert: banner at top of frame, summary at bottom, digits+info centered in middle
+        const frameTop = m.headerH + 6;
+        const frameBottom = m.logicalH - 7;
         const bannerW = m.logicalW - 20;
         const bannerH = 24;
-        const bannerY = m.headerH + 22;
+        const bannerY = frameTop + 14;
         rctx.fillStyle = "#FFFFFF";
         rctx.fillRect(10, bannerY, bannerW, bannerH);
         rctx.fillStyle = "#C8232C";
@@ -218,24 +231,41 @@ function buildWeekdayAsset(
         rctx.textAlign = "center";
         rctx.fillText("今日限行", cx, centeredBaselineY(bannerY, bannerY + bannerH, 12));
 
-        // Big white digits of restricted tail numbers
-        drawCondensedDigitsCentered(
-          ctx,
-          todayDigits.join(""),
-          cx,
-          bannerY + bannerH + 46,
-          m.logicalW - 28,
-          48,
-          "#FFFFFF",
-        );
+        const bottomBaseY = frameBottom - 10;
+        const midTop = bannerY + bannerH;
+        const midBottom = bottomBaseY - 12;
+        const midY = Math.floor((midTop + midBottom) / 2);
+
+        // Big white digits of restricted tail numbers (block: digits 46px + plate + notice = ~92px)
+        const alertDigitY = midY - 18;
+        if (todayDigits.length === 2) {
+          const is290 = m.logicalW >= 128;
+          const dW = is290 ? 32 : 30;
+          const dH = is290 ? 48 : 44;
+          const halfOffset = is290 ? 24 : 22;
+          drawBakedDigitsCentered(ctx, String(todayDigits[0]), cx - halfOffset, alertDigitY, dW, dH, "#FFFFFF");
+          rctx.fillStyle = "#FFFFFF";
+          rctx.fillRect(cx - 2, alertDigitY - 2, 4, 4);
+          drawBakedDigitsCentered(ctx, String(todayDigits[1]), cx + halfOffset, alertDigitY, dW, dH, "#FFFFFF");
+        } else {
+          drawBakedDigitsCentered(
+            ctx,
+            todayDigits.join(""),
+            cx,
+            alertDigitY,
+            m.logicalW - 28,
+            48,
+            "#FFFFFF",
+          );
+        }
 
         rctx.fillStyle = "#FFFFFF";
         rctx.font = pixelFont(12);
-        rctx.fillText(truncateToWidth(rctx, plateDisplay, m.logicalW - 18), cx, bannerY + bannerH + 92);
+        rctx.fillText(truncateToWidth(rctx, plateDisplay, m.logicalW - 18), cx, midY + 26);
         rctx.font = pixelFont(10);
-        rctx.fillText("请勿驾车出行", cx, bannerY + bannerH + 112);
+        rctx.fillText("请勿驾车出行", cx, midY + 44);
 
-        rctx.fillText(truncateToWidth(rctx, tomorrowSummary, m.logicalW - 18), cx, m.logicalH - 16);
+        rctx.fillText(truncateToWidth(rctx, tomorrowSummary, m.logicalW - 18), cx, bottomBaseY);
       }
     });
 
@@ -251,7 +281,7 @@ function buildWeekdayAsset(
   ctx.fillStyle = tomorrowRestricted ? "#C8232C" : "#111111";
   ctx.fillRect(0, 0, m.logicalW, m.headerH);
 
-  const footerH = m.landscape ? 18 : 22;
+  const footerH = m.landscape ? 20 : 22;
   const footerY = m.logicalH - footerH;
 
   // Footer bar: solid RED warning if tomorrow is restricted, otherwise thin divider
@@ -266,13 +296,16 @@ function buildWeekdayAsset(
   renderWithBitmapFont(ctx, (rctx) => {
     rctx.textBaseline = "alphabetic";
 
-    // Header title
+    // Header title (portrait omits redundant "可通行" since body displays status)
     rctx.fillStyle = "#FFFFFF";
     rctx.font = pixelFont(12);
     rctx.textAlign = "left";
     const cityPrefix = opts.cityLabel.trim() ? `${opts.cityLabel.trim()}·` : "";
+    const normalHeader = m.landscape
+      ? `${cityPrefix}${WEEKDAY_SHORT[wday]} 可通行`
+      : `${cityPrefix}${WEEKDAY_SHORT[wday]}`;
     rctx.fillText(
-      truncateToWidth(rctx, `${cityPrefix}${WEEKDAY_SHORT[wday]} 可通行`, m.logicalW - 44),
+      truncateToWidth(rctx, normalHeader, m.dateX - 10),
       6,
       centeredBaselineY(0, m.headerH, 12),
     );
@@ -284,36 +317,46 @@ function buildWeekdayAsset(
     if (todayDigits.length === 0) {
       // Weekend / no restriction
       rctx.fillStyle = "#111111";
+      rctx.textAlign = "center";
+      if (m.landscape) {
+        rctx.font = pixelFont(24);
+        rctx.fillText("今日不限行", cx, bodyMidY - 2);
+        rctx.font = pixelFont(16);
+        rctx.fillText(truncateToWidth(rctx, `${plateDisplay} · 安心出行`, m.logicalW - 16), cx, bodyMidY + 24);
+      } else {
+        rctx.font = pixelFont(20);
+        rctx.fillText("今日不限行", cx, bodyMidY - 12);
+        rctx.font = pixelFont(12);
+        rctx.fillText(truncateToWidth(rctx, plateDisplay, m.logicalW - 14), cx, bodyMidY + 14);
+        rctx.fillText("周末安心出行", cx, bodyMidY + 34);
+      }
+    } else if (m.landscape) {
+      // Landscape: left side big restricted digits, right side status & my plate (both vertically centered)
+      const splitX = Math.floor(m.logicalW * 0.48);
+      const midX = Math.floor(splitX / 2);
+      const labelBaseY = bodyMidY - 18;
+      const digitY = bodyMidY + 9;
+
+      // Label above digits
+      rctx.fillStyle = "#111111";
       rctx.font = pixelFont(12);
       rctx.textAlign = "center";
-      rctx.fillText("今日不限行", cx, bodyMidY - 4);
-      rctx.font = pixelFont(10);
-      rctx.fillText(truncateToWidth(rctx, `${plateDisplay} · 安心出行`, m.logicalW - 16), cx, bodyMidY + 14);
-    } else if (m.landscape) {
-      // Landscape: left side big restricted digits, right side status & my plate
-      const splitX = Math.floor(m.logicalW * 0.48);
-      // Small label above digits
-      rctx.fillStyle = "#111111";
-      rctx.font = pixelFont(10);
-      rctx.textAlign = "center";
-      rctx.fillText("今日限行尾号", Math.floor(splitX / 2), bodyTop + 12);
+      rctx.fillText("今日限行尾号", midX, labelBaseY);
 
       // Draw each restricted digit large & crisp
       if (todayDigits.length === 2) {
         const dBoxW = 30;
         const dBoxH = 44;
-        const midX = Math.floor(splitX / 2);
-        const digitY = bodyTop + 38;
-        drawCondensedDigitsCentered(ctx, String(todayDigits[0]), midX - 22, digitY, dBoxW, dBoxH, "#111111");
+        drawBakedDigitsCentered(ctx, String(todayDigits[0]), midX - 22, digitY, dBoxW, dBoxH, "#111111");
         rctx.fillStyle = "#C8232C";
         rctx.fillRect(midX - 2, digitY - 2, 4, 4);
-        drawCondensedDigitsCentered(ctx, String(todayDigits[1]), midX + 22, digitY, dBoxW, dBoxH, "#111111");
+        drawBakedDigitsCentered(ctx, String(todayDigits[1]), midX + 22, digitY, dBoxW, dBoxH, "#111111");
       } else {
-        drawCondensedDigitsCentered(
+        drawBakedDigitsCentered(
           ctx,
           todayDigits.join(""),
-          Math.floor(splitX / 2),
-          bodyTop + 38,
+          midX,
+          digitY,
           splitX - 16,
           44,
           "#111111",
@@ -322,49 +365,50 @@ function buildWeekdayAsset(
 
       // Vertical divider
       ctx.fillStyle = "#111111";
-      ctx.fillRect(splitX, bodyTop + 6, 1, bodyBottom - bodyTop - 12);
+      ctx.fillRect(splitX, bodyTop + 8, 1, bodyBottom - bodyTop - 16);
 
-      // Right side: my plate & status
+      // Right side: bold status (24px) & plate (16px), vertically centered in body
       const rightCx = splitX + Math.floor((m.logicalW - splitX) / 2);
       const rightMaxW = m.logicalW - splitX - 12;
       rctx.fillStyle = "#111111";
+      rctx.font = pixelFont(24);
+      rctx.textAlign = "center";
+      rctx.fillText("正常通行", rightCx, bodyMidY - 1);
+      rctx.font = pixelFont(16);
+      rctx.fillText(truncateToWidth(rctx, plateDisplay, rightMaxW), rightCx, bodyMidY + 23);
+    } else {
+      // Portrait: stacked layout vertically centered in [bodyTop, bodyBottom]
+      rctx.fillStyle = "#111111";
       rctx.font = pixelFont(12);
       rctx.textAlign = "center";
-      rctx.fillText("正常通行", rightCx, bodyMidY - 8);
-      rctx.font = pixelFont(10);
-      rctx.fillText(truncateToWidth(rctx, plateDisplay, rightMaxW), rightCx, bodyMidY + 12);
-    } else {
-      // Portrait: stacked layout
-      rctx.fillStyle = "#111111";
-      rctx.font = pixelFont(10);
-      rctx.textAlign = "center";
-      rctx.fillText("今日限行尾号", cx, bodyTop + 22);
+      rctx.fillText("今日限行尾号", cx, bodyMidY - 46);
 
+      const digitY = bodyMidY - 12;
       if (todayDigits.length === 2) {
-        const digitY = bodyTop + 62;
-        drawCondensedDigitsCentered(ctx, String(todayDigits[0]), cx - 24, digitY, 32, 48, "#111111");
+        drawBakedDigitsCentered(ctx, String(todayDigits[0]), cx - 24, digitY, 32, 48, "#111111");
         rctx.fillStyle = "#C8232C";
         rctx.fillRect(cx - 2, digitY - 2, 4, 4);
-        drawCondensedDigitsCentered(ctx, String(todayDigits[1]), cx + 24, digitY, 32, 48, "#111111");
+        drawBakedDigitsCentered(ctx, String(todayDigits[1]), cx + 24, digitY, 32, 48, "#111111");
       } else {
-        drawCondensedDigitsCentered(ctx, todayDigits.join(""), cx, bodyTop + 62, m.logicalW - 20, 48, "#111111");
+        drawBakedDigitsCentered(ctx, todayDigits.join(""), cx, digitY, m.logicalW - 20, 48, "#111111");
       }
 
       rctx.fillStyle = "#111111";
       rctx.font = pixelFont(12);
-      rctx.fillText("我的车牌可通行", cx, bodyTop + 114);
-      rctx.font = pixelFont(10);
-      rctx.fillText(truncateToWidth(rctx, plateDisplay, m.logicalW - 14), cx, bodyTop + 134);
+      rctx.fillText("我的车牌可通行", cx, bodyMidY + 34);
+      rctx.font = pixelFont(12);
+      rctx.fillText(truncateToWidth(rctx, plateDisplay, m.logicalW - 14), cx, bodyMidY + 54);
     }
 
-    // Footer text
+    // Footer text (12px in landscape for readability, 10px in narrow portrait)
+    const footerFontPx = m.landscape ? 12 : 10;
     rctx.fillStyle = tomorrowRestricted ? "#FFFFFF" : "#111111";
-    rctx.font = pixelFont(10);
+    rctx.font = pixelFont(footerFontPx);
     rctx.textAlign = "center";
     rctx.fillText(
       truncateToWidth(rctx, tomorrowSummary, m.logicalW - 10),
       cx,
-      centeredBaselineY(footerY, m.logicalH, 10),
+      centeredBaselineY(footerY, m.logicalH, footerFontPx),
     );
   });
 

@@ -13,20 +13,36 @@ import {
   buildTimetableApp,
   resolveTwoDisplayDays,
 } from "~/features/inkapps/timetable-app";
+import {
+  CALENDAR_APP_VERSIONS,
+  getCompatibleVersions,
+  getNewerLockedVersion,
+  resolveLatestCompatibleVersion,
+} from "~/features/inkapps/registry";
 import { SCREEN_PROFILES } from "~/types";
-import { validateInkAppBundle } from "./helpers";
+import {
+  compareFirmwareVersion,
+  formatFirmwareRange,
+  isFirmwareCompatible,
+  isFirmwareInRange,
+  parseFirmwareVersion,
+  validateInkAppBundle,
+} from "./helpers";
 import {
   BytecodeBuilder,
   INKAPP_FLAG_LANDSCAPE,
   INKAPP_FORMAT_VER,
+  INKAPP_FORMAT_VER_MIN,
   INKAPP_HEADER_SIZE,
   INKAPP_MAGIC,
   OP,
   SYSCALL,
   calcCrc32,
+  encodeRawDataAsset,
   packInkAppBundle,
 } from "./isa";
-import { runInkVmSimulator, simUnixToDate } from "./simulator";
+import { runInkVmSimulator, simDaysFromDate, simUnixToDate } from "./simulator";
+import { TCCD_CALENDAR_BIN } from "./tccd-data";
 
 describe("InkApp bundler + simulator (Auto Calendar)", () => {
   it("packs a valid INKA header and CRC32 for both 2.13 and 2.9 screens", () => {
@@ -43,7 +59,7 @@ describe("InkApp bundler + simulator (Auto Calendar)", () => {
 
       const dv = new DataView(packed.bundle.buffer);
       expect(dv.getUint32(0, true)).toBe(INKAPP_MAGIC);
-      expect(dv.getUint16(4, true)).toBe(INKAPP_FORMAT_VER);
+      expect(dv.getUint16(4, true)).toBe(INKAPP_FORMAT_VER_MIN);
       expect(dv.getUint32(8, true)).toBe(packed.bundle.length);
       expect(dv.getUint32(12, true)).toBe(packed.payloadCrc32);
       expect(calcCrc32(packed.bundle)).toBe(packed.totalCrc32);
@@ -402,5 +418,123 @@ describe("InkApp bundler + simulator (Auto Calendar)", () => {
     const monRed = rMon.fb.redPlane.reduce((acc, b) => acc + (b ? 1 : 0), 0);
     const sunRed = rSun.fb.redPlane.reduce((acc, b) => acc + (b ? 1 : 0), 0);
     expect(monRed).toBeGreaterThan(sunRed);
+  });
+
+  it("resolves firmware version compatibility and auto-selects latest supported app version", () => {
+    expect(parseFirmwareVersion("v2.0.2")).toEqual([2, 0, 2]);
+    expect(parseFirmwareVersion("v1.7")).toEqual([1, 7, 0]);
+    expect(parseFirmwareVersion(null)).toBeNull();
+    expect(compareFirmwareVersion("v2.1.0", "2.0.2")).toBeGreaterThan(0);
+    expect(isFirmwareCompatible("v2.0.2", "2.0.0")).toBe(true);
+    expect(isFirmwareCompatible("v2.0.2", "2.1.0")).toBe(false);
+    expect(isFirmwareCompatible("v2.1.0", "2.1.0")).toBe(true);
+    expect(isFirmwareInRange("v2.1.0", { min: "2.1.0", max: "2.1.1" })).toBe(true);
+    expect(isFirmwareInRange("v2.1.1", { min: "2.1.0", max: "2.1.1" })).toBe(true);
+    expect(isFirmwareInRange("v2.1.2", { min: "2.1.0", max: "2.1.1" })).toBe(false);
+    expect(formatFirmwareRange({ min: "2.0.0" })).toBe("v2.0.0+");
+    expect(formatFirmwareRange({ min: "2.1.0", max: "2.1.1" })).toBe("v2.1.0 ~ v2.1.1");
+
+    expect(getCompatibleVersions(CALENDAR_APP_VERSIONS, "v1.7")).toEqual([]);
+    expect(resolveLatestCompatibleVersion(CALENDAR_APP_VERSIONS, "v1.7")).toBeNull();
+    expect(getCompatibleVersions(CALENDAR_APP_VERSIONS, "v2.1.1").map((v) => v.appVer)).toEqual([1]);
+    expect(getCompatibleVersions(CALENDAR_APP_VERSIONS, "v2.2.0").map((v) => v.appVer)).toEqual([1, 2]);
+    expect(resolveLatestCompatibleVersion(CALENDAR_APP_VERSIONS, "v2.1.1")?.appVer).toBe(1);
+    expect(resolveLatestCompatibleVersion(CALENDAR_APP_VERSIONS, "v2.2.0")?.appVer).toBe(2);
+    expect(resolveLatestCompatibleVersion(CALENDAR_APP_VERSIONS, null)?.appVer).toBe(2);
+    expect(getNewerLockedVersion(CALENDAR_APP_VERSIONS, "v2.1.1")?.appVer).toBe(2);
+    expect(getNewerLockedVersion(CALENDAR_APP_VERSIONS, "v2.2.0")).toBeNull();
+  });
+
+  it("supports v2 syscalls (RAW_DATA asset read, mem[], days_from_date) in simulator", () => {
+    expect(simDaysFromDate(1970, 1, 1)).toBe(0);
+    expect(simDaysFromDate(2025, 7, 25) - simDaysFromDate(2025, 1, 29)).toBe(177);
+    expect(TCCD_CALENDAR_BIN.length).toBe(1840);
+
+    const b = new BytecodeBuilder();
+    // persist[0] = asset_len(0)
+    b.i8(0).i8(0).sys(SYSCALL.SYS_ASSET_LEN).sys(SYSCALL.SYS_PERSIST_SET);
+    // persist[1] = asset_read(0, 36 + 124 * 3, 3) -> 2025 raw24 = 0x10ea56
+    b.i8(1).i8(0).pushInt(36 + 124 * 3).i8(3).sys(SYSCALL.SYS_ASSET_READ).sys(SYSCALL.SYS_PERSIST_SET);
+    // mem[63] = 4321; persist[2] = mem[63] + mem[64](OOB -> 0)
+    b.i8(63).i16(4321).sys(SYSCALL.SYS_MEM_SET);
+    b.i8(2).i8(63).sys(SYSCALL.SYS_MEM_GET).i8(64).sys(SYSCALL.SYS_MEM_GET).op(OP.ADD).sys(SYSCALL.SYS_PERSIST_SET);
+    // persist[3] = days_from_date(2025, 7, 25) - days_from_date(2025, 1, 29) -> 177
+    b.i8(3)
+      .i16(2025)
+      .i8(7)
+      .i8(25)
+      .sys(SYSCALL.SYS_DAYS_FROM_DATE)
+      .i16(2025)
+      .i8(1)
+      .i8(29)
+      .sys(SYSCALL.SYS_DAYS_FROM_DATE)
+      .op(OP.SUB)
+      .sys(SYSCALL.SYS_PERSIST_SET);
+    b.op(OP.HALT);
+
+    const packed = packInkAppBundle({
+      appVer: 2,
+      formatVer: INKAPP_FORMAT_VER,
+      bytecode: b.build(),
+      assets: [encodeRawDataAsset(TCCD_CALENDAR_BIN)],
+    });
+    const checked = validateInkAppBundle(packed.bundle);
+    expect(checked).toMatchObject({ ok: true, formatVer: 2 });
+
+    const profile = SCREEN_PROFILES["213"];
+    const r = runInkVmSimulator({
+      bundle: packed.bundle,
+      visibleW: profile.visibleW,
+      hwW: profile.hwW,
+      height: profile.height,
+      unixTs: 1753416000,
+      tzOffsetMin: 480,
+    });
+    expect(r.err).toBe(0);
+    expect(r.persist[0]).toBe(1840);
+    expect(r.persist[1]).toBe(0x10ea56);
+    expect(r.persist[2]).toBe(4321);
+    expect(r.persist[3]).toBe(177);
+  });
+
+  it("packs and runs Calendar v2 (lunar + solar terms) across screens, orientations, and edge dates", () => {
+    for (const profile of [SCREEN_PROFILES["213"], SCREEN_PROFILES["290"]]) {
+      for (const orientation of ["portrait", "landscape"] as const) {
+        const packed = buildAutoCalendarApp({
+          theme: "red",
+          footerText: "农历日历",
+          screen: profile,
+          orientation,
+          appVer: 2,
+        });
+        expect(packed.appVer).toBe(2);
+        expect(packed.formatVer).toBe(2);
+        expect(packed.assetCount).toBe(123);
+        expect(packed.bundle.length).toBeLessThan(20 * 1024);
+
+        // Leap 6th month, Xiaohan, pre-Spring-Festival, Dec past Dongzhi (next year Xiaohan), 1901-01-01
+        for (const [y, m, d] of [
+          [2025, 7, 25],
+          [2025, 1, 5],
+          [2025, 1, 15],
+          [2025, 12, 25],
+          [2026, 12, 8],
+          [1901, 1, 1],
+        ] as const) {
+          const unixTs = Math.floor(Date.UTC(y, m - 1, d, 4, 0, 0) / 1000);
+          const r = runInkVmSimulator({
+            bundle: packed.bundle,
+            visibleW: profile.visibleW,
+            hwW: profile.hwW,
+            height: profile.height,
+            unixTs,
+            tzOffsetMin: 480,
+          });
+          expect(r.err).toBe(0);
+          expect(r.refreshRequested).toBe(true);
+          expect(r.stepsExecuted).toBeLessThan(10000);
+        }
+      }
+    }
   });
 });

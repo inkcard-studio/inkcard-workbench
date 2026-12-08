@@ -39,6 +39,8 @@ import { useApp } from "~/features/app-state/use-app";
 import { InkAppDeployActions } from "~/features/inkapps/inkapp-deploy-actions";
 import { InkAppPreviewCanvas } from "~/features/inkapps/inkapp-preview-canvas";
 import { InkAppStatsCard } from "~/features/inkapps/inkapp-stats";
+import { InkAppVersionShell } from "~/features/inkapps/inkapp-version-shell";
+import { getInkAppById } from "~/features/inkapps/registry";
 import {
   DEFAULT_TIMETABLE_SLOTS,
   SCHOOL_TIMETABLE_SLOTS,
@@ -63,8 +65,6 @@ import {
   todayIsoStr,
 } from "~/infra/inkapp/helpers";
 import { runInkVmSimulator } from "~/infra/inkapp/simulator";
-import { SCREEN_PROFILES } from "~/types";
-import type { ScreenProfileId } from "~/types";
 
 const STORAGE_KEY = "inkcard_timetable_grid_v1";
 const SAVED_LIST_KEY = "inkcard_timetable_saved_v1";
@@ -152,8 +152,8 @@ function loadSavedList(): SavedTimetable[] {
   }
 }
 
-export function TimetableAppPage() {
-  const { state, bleConnected, screenProfile } = useApp();
+function TimetableV1Workspace() {
+  const { state, screenProfile } = useApp();
   const deploy = useInkAppDeploy();
 
   const [rows, setRows] = useState<EditableSlotRow[]>(() => loadSavedSlots());
@@ -165,7 +165,6 @@ export function TimetableAppPage() {
   const [saveNameDraft, setSaveNameDraft] = useState("");
   const [previewDate, setPreviewDate] = useState(() => todayIsoStr());
   const [tzOffsetMin] = useState(() => -new Date().getTimezoneOffset());
-  const [manualScreenId, setManualScreenId] = useState<ScreenProfileId>(screenProfile.id);
   const [fontsReady, setFontsReady] = useState(() => areBitmapFontsReady());
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -202,7 +201,7 @@ export function TimetableAppPage() {
     };
   }, [fontsReady]);
 
-  const activeScreen = bleConnected ? screenProfile : (SCREEN_PROFILES[manualScreenId] ?? SCREEN_PROFILES["213"]);
+  const activeScreen = screenProfile;
 
   const packed = useMemo(
     () =>
@@ -375,7 +374,7 @@ export function TimetableAppPage() {
   }
 
   return (
-    <Stack as="main" gap={{ base: "4", lg: "5" }}>
+    <Stack gap={{ base: "4", lg: "5" }}>
       {/* Top Card: Live 2-Day E-Paper Table Preview & Deploy */}
       <Card.Root bg="bg.surface" borderColor="border.card" rounded="lg">
         <Card.Body p="4">
@@ -442,7 +441,7 @@ export function TimetableAppPage() {
 
             {/* Right: Display Settings & Deploy */}
             <Stack gap="3.5">
-              <SimpleGrid columns={!bleConnected ? { base: 1, sm: 2 } : 1} gap="2.5">
+              <SimpleGrid columns={1} gap="2.5">
                 <Stack gap="1">
                   <Text fontSize="xs" color="fg.muted">
                     墨水屏显示模式
@@ -475,30 +474,6 @@ export function TimetableAppPage() {
                   </HStack>
                 </Stack>
 
-                {!bleConnected && (
-                  <Stack gap="1">
-                    <Text fontSize="xs" color="fg.muted">
-                      预览屏幕规格
-                    </Text>
-                    <HStack gap="1.5">
-                      {(["213", "290"] as const).map((id) => (
-                        <Button
-                          key={id}
-                          flex="1"
-                          size="xs"
-                          h="8"
-                          rounded="md"
-                          fontFamily="mono"
-                          variant={manualScreenId === id ? "solid" : "outline"}
-                          colorPalette={manualScreenId === id ? "red" : "gray"}
-                          onClick={() => setManualScreenId(id)}
-                        >
-                          {SCREEN_PROFILES[id].shortLabel}
-                        </Button>
-                      ))}
-                    </HStack>
-                  </Stack>
-                )}
               </SimpleGrid>
 
               {layoutMode === "two_day" && (
@@ -959,4 +934,10 @@ export function TimetableAppPage() {
       </Dialog.Root>
     </Stack>
   );
+}
+
+const TIMETABLE_APP_META = getInkAppById("timetable");
+
+export function TimetableAppPage() {
+  return <InkAppVersionShell app={TIMETABLE_APP_META} renderVersion={() => <TimetableV1Workspace />} />;
 }

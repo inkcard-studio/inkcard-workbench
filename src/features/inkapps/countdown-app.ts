@@ -1,5 +1,6 @@
 import { centeredBaselineY } from "~/features/cards/helpers";
-import { drawCondensedDigitsCentered, pixelFont, renderWithBitmapFont } from "~/infra/canvas/canvas";
+import { pixelFont, renderWithBitmapFont } from "~/infra/canvas/canvas";
+import { rasterizeGeometricDigit1bpp } from "~/infra/canvas/pixel-display-digits";
 import {
   emitDailyGuardEpilogue,
   emitDailyGuardPrologue,
@@ -41,6 +42,7 @@ interface CountdownMetrics {
   logicalW: number;
   logicalH: number;
   headerH: number;
+  leftW: number;
   dateX: number;
   dateY: number;
   digitW: number;
@@ -68,26 +70,28 @@ function getCountdownMetrics(screen: ScreenProfile, orientation: Orientation): C
   if (orientation === "landscape") {
     const logicalW = screen.height; // 250 or 296
     const logicalH = screen.visibleW; // 122 or 128
-    const headerH = is290 ? 24 : 22;
-    const digitW = is290 ? 34 : 30;
-    const digitH = is290 ? 52 : 48;
-    const barW = logicalW - 28;
+    const leftW = is290 ? 132 : 116;
+    const digitW = is290 ? 30 : 26;
+    const digitH = is290 ? 44 : 40;
+    const barPadX = 10;
+    const barW = logicalW - leftW - barPadX * 2;
     return {
       landscape: true,
       logicalW,
       logicalH,
-      headerH,
-      dateX: logicalW - 34,
-      dateY: Math.floor((headerH - 7) / 2),
+      headerH: 0,
+      leftW,
+      dateX: logicalW - 39,
+      dateY: 9,
       digitW,
       digitH,
-      digitGap: 4,
-      digitY: headerH + (is290 ? 14 : 11),
-      barX: 14,
-      barY: logicalH - 22,
+      digitGap: 2,
+      digitY: is290 ? 42 : 41,
+      barX: leftW + barPadX,
+      barY: is290 ? 96 : 90,
       barW,
-      barH: 6,
-      footerY: logicalH - 13,
+      barH: 8,
+      footerY: logicalH - 12,
     };
   }
 
@@ -102,59 +106,19 @@ function getCountdownMetrics(screen: ScreenProfile, orientation: Orientation): C
     logicalW,
     logicalH,
     headerH,
+    leftW: 0,
     dateX: logicalW - 34,
     dateY: Math.floor((headerH - 7) / 2),
     digitW,
     digitH,
     digitGap: 3,
-    digitY: is290 ? 102 : 84,
+    digitY: is290 ? 114 : 92,
     barX: 9,
-    barY: is290 ? 236 : 196,
+    barY: is290 ? 250 : 208,
     barW,
     barH: 7,
-    footerY: is290 ? 260 : 220,
+    footerY: is290 ? 268 : 225,
   };
-}
-
-function rasterizeEslDigit1bpp(digit: string, width: number, height: number): Uint8Array {
-  const rowBytes = (width + 7) >> 3;
-  const out = new Uint8Array(rowBytes * height);
-  if (typeof document === "undefined") {
-    for (let r = 2; r < height - 2; r++) {
-      out[r * rowBytes] = 0x7e;
-    }
-    return out;
-  }
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return out;
-
-  ctx.fillStyle = "#FFFFFF";
-  ctx.fillRect(0, 0, width, height);
-  drawCondensedDigitsCentered(
-    ctx,
-    digit,
-    Math.floor(width / 2),
-    Math.floor(height / 2),
-    width - 2,
-    height - 2,
-    "#000000",
-  );
-
-  const img = ctx.getImageData(0, 0, width, height).data;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const p = (y * width + x) * 4;
-      const luma = 0.299 * img[p] + 0.587 * img[p + 1] + 0.114 * img[p + 2];
-      if (luma < 155) {
-        out[y * rowBytes + (x >> 3)] |= 0x80 >> (x & 7);
-      }
-    }
-  }
-  return out;
 }
 
 type BgVariant = "normal" | "due_today" | "overdue_alert" | "overdue_countup";
@@ -250,8 +214,102 @@ function buildBackgroundVariant(
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(0, 0, m.logicalW, m.logicalH);
 
-  // Header bar
   const isOverdueAlert = variant === "overdue_alert";
+  const hasProgress = variant === "normal" && opts.mode === "countdown" && Boolean(opts.showProgress);
+
+  if (m.landscape) {
+    // Landscape: Left solid accent panel (big white days) + Right clean info panel
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 0, m.leftW, m.logicalH);
+
+    // Overdue alert gets a prominent thick accent border around the whole screen
+    if (isOverdueAlert) {
+      ctx.strokeStyle = accentHex;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(1.5, 1.5, m.logicalW - 3, m.logicalH - 3);
+    }
+
+    renderWithBitmapFont(ctx, (rctx) => {
+      rctx.textBaseline = "alphabetic";
+      const leftCx = Math.floor(m.leftW / 2);
+      const rightW = m.logicalW - m.leftW;
+      const rightCx = m.leftW + Math.floor(rightW / 2);
+      const rightMaxW = rightW - 20;
+
+      // Left panel top status label (white)
+      rctx.fillStyle = "#FFFFFF";
+      rctx.font = pixelFont(12);
+      rctx.textAlign = "center";
+      const leftSub = isOverdueAlert
+        ? "已超出"
+        : variant === "overdue_countup"
+          ? "已过去"
+          : opts.mode === "countdown"
+            ? "剩余天数"
+            : "已经过去";
+      rctx.fillText(leftSub, leftCx, m.digitY - 14);
+
+      // Left panel bottom unit label (white)
+      rctx.font = pixelFont(12);
+      rctx.fillText("DAYS · 天", leftCx, m.digitY + m.digitH + 22);
+
+      // Right panel top bar: mode badge on left, dynamic MM-DD on right (drawn by VM)
+      const topBarH = 24;
+      rctx.fillStyle = isOverdueAlert ? accentHex : "#111111";
+      rctx.font = pixelFont(10);
+      rctx.textAlign = "left";
+      const rightTag = isOverdueAlert
+        ? "! 已到期"
+        : variant === "overdue_countup"
+          ? "已过目标"
+          : opts.mode === "countdown"
+            ? "倒数日"
+            : "纪念日";
+      rctx.fillText(rightTag, m.leftW + 10, centeredBaselineY(2, topBarH, 10));
+
+      // Subtle divider below right panel top bar
+      ctx.fillStyle = "#111111";
+      ctx.fillRect(m.leftW + 10, topBarH, rightW - 20, 1);
+
+      // Right panel title (16px if it fits, otherwise 12px)
+      rctx.fillStyle = isOverdueAlert ? accentHex : "#111111";
+      rctx.textAlign = "center";
+      rctx.font = pixelFont(16);
+      const titleFontPx = rctx.measureText(titleText).width <= rightMaxW ? 16 : 12;
+      rctx.font = pixelFont(titleFontPx);
+
+      const dateLabel =
+        opts.mode === "countdown"
+          ? isOverdueAlert
+            ? `原定 ${opts.targetDate}`
+            : `目标 ${opts.targetDate}`
+          : `起始 ${opts.targetDate}`;
+
+      if (hasProgress) {
+        const is290 = m.logicalH >= 128;
+        rctx.fillText(truncateToWidth(rctx, titleText, rightMaxW), rightCx, is290 ? 58 : 54);
+        rctx.fillStyle = "#111111";
+        rctx.font = pixelFont(12);
+        rctx.fillText(truncateToWidth(rctx, dateLabel, rightMaxW), rightCx, is290 ? 81 : 76);
+
+        // Progress bar frame
+        rctx.strokeStyle = "#111111";
+        rctx.lineWidth = 1;
+        rctx.strokeRect(m.barX + 0.5, m.barY + 0.5, m.barW - 1, m.barH - 1);
+      } else {
+        const midY = Math.floor((topBarH + m.logicalH) / 2);
+        rctx.fillText(truncateToWidth(rctx, titleText, rightMaxW), rightCx, midY - 4);
+        rctx.fillStyle = isOverdueAlert ? accentHex : "#111111";
+        rctx.font = pixelFont(12);
+        rctx.fillText(truncateToWidth(rctx, dateLabel, rightMaxW), rightCx, midY + 20);
+      }
+    });
+
+    const { bwPlane, redPlane } = quantizeCanvasToBwr(canvas, assetW, assetH);
+    return encodeBwr2PlaneRleAsset(assetW, assetH, bwPlane, redPlane);
+  }
+
+  // Portrait: Top header bar + centered big digits + bottom bar/footer
   ctx.fillStyle = accentHex;
   ctx.fillRect(0, 0, m.logicalW, m.headerH);
 
@@ -280,33 +338,24 @@ function buildBackgroundVariant(
     rctx.fillText(truncateToWidth(rctx, headerLabel, headerMaxW), 6, centeredBaselineY(0, m.headerH, 12));
 
     // Portrait subtitle above big digits
-    if (!m.landscape) {
-      rctx.fillStyle = isOverdueAlert ? accentHex : "#111111";
-      rctx.font = pixelFont(12);
-      rctx.textAlign = "center";
-      const sub = isOverdueAlert
-        ? "已超出目标日"
-        : variant === "overdue_countup"
-          ? "已过去"
-          : opts.mode === "countdown"
-            ? "剩余天数"
-            : "已经过去";
-      rctx.fillText(sub, Math.floor(m.logicalW / 2), m.digitY - 16);
+    rctx.fillStyle = isOverdueAlert ? accentHex : "#111111";
+    rctx.font = pixelFont(12);
+    rctx.textAlign = "center";
+    const sub = isOverdueAlert
+      ? "已超出目标日"
+      : variant === "overdue_countup"
+        ? "已过去"
+        : opts.mode === "countdown"
+          ? "剩余天数"
+          : "已经过去";
+    rctx.fillText(sub, Math.floor(m.logicalW / 2), m.digitY - 16);
 
-      // "天" unit below digits in portrait
-      rctx.font = pixelFont(12);
-      rctx.fillText("DAYS · 天", Math.floor(m.logicalW / 2), m.digitY + m.digitH + 22);
-    } else {
-      // Landscape: subtle label on left or bottom-right "天"
-      rctx.fillStyle = isOverdueAlert ? accentHex : "#111111";
-      rctx.font = pixelFont(10);
-      rctx.textAlign = "right";
-      const unitLabel = isOverdueAlert ? "天（已超出）" : "天";
-      rctx.fillText(unitLabel, m.logicalW - 10, m.digitY + m.digitH - 2);
-    }
+    // "天" unit below digits in portrait
+    rctx.font = pixelFont(12);
+    rctx.fillText("DAYS · 天", Math.floor(m.logicalW / 2), m.digitY + m.digitH + 22);
 
     // Progress bar frame (only for normal countdown with progress enabled)
-    if (variant === "normal" && opts.mode === "countdown" && opts.showProgress) {
+    if (hasProgress) {
       rctx.strokeStyle = "#111111";
       rctx.lineWidth = 1;
       rctx.strokeRect(m.barX + 0.5, m.barY + 0.5, m.barW - 1, m.barH - 1);
@@ -371,9 +420,11 @@ function emitDrawBigCenteredDays(
   b.i8(4).store(10);
   b.patchTarget(lt1000);
 
-  // totalW = count * digitW + (count - 1) * digitGap
-  // startX = (logicalW - totalW) / 2 -> local[11]
-  b.pushInt(m.logicalW);
+  // totalDigitsW = count * digitW + (count - 1) * digitGap
+  // Landscape centers inside left panel (0..leftW); portrait centers across full width
+  const containerW = m.landscape ? m.leftW : m.logicalW;
+  // startX = (containerW - totalDigitsW) / 2 -> local[11]
+  b.pushInt(containerW);
   b.load(10).pushInt(m.digitW + m.digitGap).op(OP.MUL).pushInt(m.digitGap).op(OP.SUB);
   b.op(OP.SUB).i8(2).op(OP.DIV).store(11);
 
@@ -433,18 +484,18 @@ function buildCountdownBytecode(opts: CountdownAppOptions, m: CountdownMetrics):
     b.load(2).i8(0).op(OP.LT);
     const notOverdue = b.jmpPlaceholder(OP.JZ);
 
-    // Overdue branch: Blit Asset 2 (overdue background), draw |delta| in accentInk
+    // Overdue branch: Blit Asset 2 (overdue background), draw |delta|
     b.i8(2).i8(0).i8(0).i8(INK_COLOR.BLACK).sys(SYSCALL.GFX_BLIT_ASSET);
     b.load(2).op(OP.NEG).store(3);
-    b.pushInt(isOverdueAlert ? accentInk : INK_COLOR.BLACK).store(4);
+    b.pushInt(m.landscape ? INK_COLOR.WHITE : isOverdueAlert ? accentInk : INK_COLOR.BLACK).store(4);
     emitDrawBigCenteredDays(b, m, 3, 4);
     const drawDoneFromOverdue = b.jmpPlaceholder(OP.JMP);
 
-    // Normal countdown branch (delta > 0): Blit Asset 0, draw delta in accentInk
+    // Normal countdown branch (delta > 0): Blit Asset 0, draw delta
     b.patchTarget(notOverdue);
     b.i8(0).i8(0).i8(0).i8(INK_COLOR.BLACK).sys(SYSCALL.GFX_BLIT_ASSET);
     b.load(2).store(3);
-    b.pushInt(accentInk).store(4);
+    b.pushInt(m.landscape ? INK_COLOR.WHITE : accentInk).store(4);
     emitDrawBigCenteredDays(b, m, 3, 4);
 
     // Optional progress bar fill
@@ -481,22 +532,25 @@ function buildCountdownBytecode(opts: CountdownAppOptions, m: CountdownMetrics):
     b.load(3).op(OP.NEG).store(3);
     b.patchTarget(notFuture);
 
-    // Milestone highlight: every 100 days (days > 0 && days % 100 == 0) -> accentInk
-    b.pushInt(INK_COLOR.BLACK).store(4);
-    b.load(3).i8(0).op(OP.GT);
-    b.load(3).i8(100).op(OP.MOD).i8(0).op(OP.EQ).op(OP.AND);
-    const notMilestone = b.jmpPlaceholder(OP.JZ);
-    b.pushInt(accentInk).store(4);
-    b.patchTarget(notMilestone);
+    // Milestone highlight: every 100 days (days > 0 && days % 100 == 0) -> accentInk (white on landscape left panel)
+    b.pushInt(m.landscape ? INK_COLOR.WHITE : INK_COLOR.BLACK).store(4);
+    if (!m.landscape) {
+      b.load(3).i8(0).op(OP.GT);
+      b.load(3).i8(100).op(OP.MOD).i8(0).op(OP.EQ).op(OP.AND);
+      const notMilestone = b.jmpPlaceholder(OP.JZ);
+      b.pushInt(accentInk).store(4);
+      b.patchTarget(notMilestone);
+    }
 
     emitDrawBigCenteredDays(b, m, 3, 4);
   }
 
-  // Overlay dynamic MM-DD in white 5x7 digits on top-right of header bar
-  b.pushInt(m.dateX).pushInt(m.dateY).i8(DATE_FIELD.MONTH).sys(SYSCALL.SYS_DATE_FIELD).i8(2).i8(1).i8(INK_COLOR.WHITE);
+  // Overlay dynamic MM-DD in 5x7 digits on top-right (black on white right panel in landscape; white on header in portrait)
+  const dateInk = m.landscape ? INK_COLOR.BLACK : INK_COLOR.WHITE;
+  b.pushInt(m.dateX).pushInt(m.dateY).i8(DATE_FIELD.MONTH).sys(SYSCALL.SYS_DATE_FIELD).i8(2).i8(1).i8(dateInk);
   b.sys(SYSCALL.GFX_DRAW_NUM);
-  b.pushInt(m.dateX + 13).pushInt(m.dateY + 3).i8(3).i8(INK_COLOR.WHITE).sys(SYSCALL.GFX_HLINE);
-  b.pushInt(m.dateX + 18).pushInt(m.dateY).i8(DATE_FIELD.DAY).sys(SYSCALL.SYS_DATE_FIELD).i8(2).i8(1).i8(INK_COLOR.WHITE);
+  b.pushInt(m.dateX + 13).pushInt(m.dateY + 3).i8(3).i8(dateInk).sys(SYSCALL.GFX_HLINE);
+  b.pushInt(m.dateX + 18).pushInt(m.dateY).i8(DATE_FIELD.DAY).sys(SYSCALL.SYS_DATE_FIELD).i8(2).i8(1).i8(dateInk);
   b.sys(SYSCALL.GFX_DRAW_NUM);
 
   b.patchTarget(drawDoneFromToday);
@@ -517,9 +571,9 @@ export function buildCountdownApp(opts: CountdownAppOptions): PackedInkApp {
   const overdueVariant: BgVariant = (opts.overdueStyle ?? "alert") === "alert" ? "overdue_alert" : "overdue_countup";
   assets.push(buildBackgroundVariant(overdueVariant, opts, m));
 
-  // Assets 3..12: crisp big ESL digits '0'..'9'
+  // Assets 3..12: pre-baked rounded 1bpp digits '0'..'9'
   for (let d = 0; d <= 9; d++) {
-    const raw = rasterizeEslDigit1bpp(String(d), m.digitW, m.digitH);
+    const raw = rasterizeGeometricDigit1bpp(String(d), m.digitW, m.digitH);
     assets.push(encode1bppRleAsset(m.digitW, m.digitH, raw));
   }
 

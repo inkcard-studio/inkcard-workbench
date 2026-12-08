@@ -1,7 +1,7 @@
 import { Navigate, createHashRouter } from "react-router";
 import { RouteErrorBoundary } from "~/components/layout/error-boundary";
 import { RootLayout } from "~/components/layout/root-layout";
-import { CalendarAppPage } from "~/routes/apps/calendar";
+import { CalendarAppPage } from "~/routes/apps/calendar/route";
 import { CountdownAppPage } from "~/routes/apps/countdown";
 import { PlateLimitAppPage } from "~/routes/apps/plate-limit";
 import { AppsPage } from "~/routes/apps/route";

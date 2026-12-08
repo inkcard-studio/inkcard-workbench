@@ -4,6 +4,7 @@ import {
   INKAPP_FLAG_FLIP180,
   INKAPP_FLAG_LANDSCAPE,
   INKAPP_FORMAT_VER,
+  INKAPP_FORMAT_VER_MIN,
   INKAPP_HEADER_SIZE,
   INKAPP_MAGIC,
   INK_COLOR,
@@ -19,6 +20,7 @@ import {
 
 const INKVM_STACK_SIZE = 64;
 const INKVM_LOCALS_COUNT = 32;
+const INKVM_MEM_SLOTS = 64;
 const INKVM_CALL_DEPTH = 8;
 const INKVM_PERSIST_SLOTS = 8;
 const INKVM_MAX_STEPS = 50000;
@@ -124,6 +126,16 @@ export function simUnixToDate(unixTs: number, tzOffsetMin: number): SimDate {
     daysInMonth: daysInMonth(y, m),
     firstWday,
   };
+}
+
+export function simDaysFromDate(year: number, month: number, day: number): number {
+  const yr = year - (month <= 2 ? 1 : 0);
+  const era = Math.trunc((yr >= 0 ? yr : yr - 399) / 400);
+  const yoe = yr - era * 400;
+  const mp = month + (month > 2 ? -3 : 9);
+  const doy = Math.floor((153 * mp + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
 }
 
 export function simNextMidnightUtc(unixTs: number, tzOffsetMin: number): number {
@@ -410,7 +422,8 @@ export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
 
   if (
     magic !== INKAPP_MAGIC ||
-    fmtVer !== INKAPP_FORMAT_VER ||
+    fmtVer < INKAPP_FORMAT_VER_MIN ||
+    fmtVer > INKAPP_FORMAT_VER ||
     totalLen !== bundle.length ||
     codeOffset < INKAPP_HEADER_SIZE ||
     codeOffset > totalLen ||
@@ -429,6 +442,7 @@ export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
   const code = bundle.subarray(codeOffset, codeOffset + codeLen);
   const stack = new Int32Array(INKVM_STACK_SIZE);
   const locals = new Int32Array(INKVM_LOCALS_COUNT);
+  const mem = new Int32Array(INKVM_MEM_SLOTS);
   const callStack = new Uint32Array(INKVM_CALL_DEPTH);
   let sp = 0;
   let csp = 0;
@@ -697,6 +711,81 @@ export function runInkVmSimulator(opts: SimRunOptions): SimRunResult {
             if (val === null || idx === null)
               return { err: 3, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
             if (idx >= 0 && idx < INKVM_PERSIST_SLOTS) persist[idx] = val;
+            break;
+          }
+          case SYSCALL.SYS_ASSET_LEN: {
+            const aid = pop();
+            if (aid === null)
+              return { err: 3, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+            let len = -1;
+            if (aid >= 0 && aid < assetCount) {
+              const entryOff = assetOffset + aid * INKAPP_ASSET_ENTRY_SIZE;
+              if (entryOff + INKAPP_ASSET_ENTRY_SIZE <= bundle.length) {
+                const dataOff = dv.getUint32(entryOff, true);
+                const dataLen = dv.getUint32(entryOff + 4, true);
+                if (dataOff <= bundle.length && dataLen <= bundle.length - dataOff) {
+                  len = dataLen | 0;
+                }
+              }
+            }
+            if (!push(len))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+            break;
+          }
+          case SYSCALL.SYS_ASSET_READ: {
+            const size = pop();
+            const offset = pop();
+            const aid = pop();
+            if (size === null || offset === null || aid === null)
+              return { err: 3, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+            let val = -1;
+            if (size >= 1 && size <= 4 && offset >= 0 && aid >= 0 && aid < assetCount) {
+              const entryOff = assetOffset + aid * INKAPP_ASSET_ENTRY_SIZE;
+              if (entryOff + INKAPP_ASSET_ENTRY_SIZE <= bundle.length) {
+                const dataOff = dv.getUint32(entryOff, true);
+                const dataLen = dv.getUint32(entryOff + 4, true);
+                if (
+                  dataOff <= bundle.length &&
+                  dataLen <= bundle.length - dataOff &&
+                  offset <= dataLen &&
+                  size <= dataLen - offset
+                ) {
+                  let acc = 0;
+                  for (let i = 0; i < size; i++) {
+                    acc |= bundle[dataOff + offset + i] << (i * 8);
+                  }
+                  val = acc | 0;
+                }
+              }
+            }
+            if (!push(val))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+            break;
+          }
+          case SYSCALL.SYS_MEM_GET: {
+            const idx = pop();
+            if (idx === null)
+              return { err: 3, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+            if (!push(idx >= 0 && idx < INKVM_MEM_SLOTS ? mem[idx] : 0))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+            break;
+          }
+          case SYSCALL.SYS_MEM_SET: {
+            const val = pop();
+            const idx = pop();
+            if (val === null || idx === null)
+              return { err: 3, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+            if (idx >= 0 && idx < INKVM_MEM_SLOTS) mem[idx] = val;
+            break;
+          }
+          case SYSCALL.SYS_DAYS_FROM_DATE: {
+            const day = pop();
+            const month = pop();
+            const year = pop();
+            if (day === null || month === null || year === null)
+              return { err: 3, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
+            if (!push(simDaysFromDate(year, month, day)))
+              return { err: 2, fb, refreshRequested, wakeUpdated, nextWakeTs, stepsExecuted: steps, persist };
             break;
           }
           case SYSCALL.GFX_CLEAR: {

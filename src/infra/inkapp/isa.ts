@@ -3,7 +3,8 @@ import { encodeInkRle } from "~/infra/ble/ble";
 /* Exact mirror of firmware/tlsr_b85m/src/vm/ink_vm.h & storage/app_slot.h */
 
 export const INKAPP_MAGIC = 0x414b4e49; /* "INKA" LE */
-export const INKAPP_FORMAT_VER = 1;
+export const INKAPP_FORMAT_VER_MIN = 1;
+export const INKAPP_FORMAT_VER = 2;
 export const INKAPP_FLAG_FLIP180 = 0x0001;
 export const INKAPP_FLAG_LANDSCAPE = 0x0002;
 export const INKAPP_HEADER_SIZE = 32;
@@ -68,6 +69,11 @@ export const SYSCALL = {
   SYS_WAKE_NEXT_MIDNIGHT: 0x08,
   SYS_PERSIST_GET: 0x09,
   SYS_PERSIST_SET: 0x0a,
+  SYS_ASSET_LEN: 0x0b,
+  SYS_ASSET_READ: 0x0c,
+  SYS_MEM_GET: 0x0d,
+  SYS_MEM_SET: 0x0e,
+  SYS_DAYS_FROM_DATE: 0x0f,
 
   GFX_CLEAR: 0x20,
   GFX_PIXEL: 0x21,
@@ -97,6 +103,7 @@ export const ASSET_FORMAT = {
   RAW_1BPP: 0,
   RLE_1BPP: 1,
   RLE_BWR_2P: 2,
+  RAW_DATA: 3,
 } as const;
 
 export interface InkAppAssetInput {
@@ -113,6 +120,7 @@ export interface PackedInkApp {
   codeLen: number;
   assetCount: number;
   appVer: number;
+  formatVer: number;
 }
 
 const crc32Table = (() => {
@@ -230,13 +238,18 @@ export function encodeBwr2PlaneRleAsset(
   return { width, height, format: ASSET_FORMAT.RLE_BWR_2P, data: rle };
 }
 
+export function encodeRawDataAsset(data: Uint8Array): InkAppAssetInput {
+  return { width: 0, height: 0, format: ASSET_FORMAT.RAW_DATA, data };
+}
+
 export function packInkAppBundle(params: {
   appVer: number;
   bytecode: Uint8Array;
   assets: InkAppAssetInput[];
   flags?: number;
+  formatVer?: number;
 }): PackedInkApp {
-  const { appVer, bytecode, assets, flags = 0 } = params;
+  const { appVer, bytecode, assets, flags = 0, formatVer = INKAPP_FORMAT_VER_MIN } = params;
   const codeOffset = INKAPP_HEADER_SIZE;
   const codeLen = bytecode.length;
   const assetOffset = assets.length > 0 ? codeOffset + codeLen : 0;
@@ -279,7 +292,7 @@ export function packInkAppBundle(params: {
 
   // Write 32B inkapp_header_t
   dv.setUint32(0, INKAPP_MAGIC, true);
-  dv.setUint16(4, INKAPP_FORMAT_VER, true);
+  dv.setUint16(4, formatVer & 0xffff, true);
   dv.setUint16(6, appVer & 0xffff, true);
   dv.setUint32(8, totalLen, true);
   dv.setUint32(12, payloadCrc32, true);
@@ -298,5 +311,6 @@ export function packInkAppBundle(params: {
     codeLen,
     assetCount: assets.length,
     appVer,
+    formatVer,
   };
 }
