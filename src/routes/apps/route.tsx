@@ -205,7 +205,16 @@ export function AppsPage() {
       return;
     }
     const requiredMinFw = getMinFirmwareForFormat(check.formatVer);
-    if (firmwareVersion && !isFirmwareCompatible(firmwareVersion, requiredMinFw)) {
+    if (!firmwareVersion) {
+      toaster.create({
+        title: "尚未读取到设备固件版本，请先稍候或刷新设备信息后再导入应用包",
+        type: "error",
+        duration: 4500,
+        closable: true,
+      });
+      return;
+    }
+    if (!isFirmwareCompatible(firmwareVersion, requiredMinFw)) {
       toaster.create({
         title: `该应用包（格式 v${check.formatVer}）需要固件 v${requiredMinFw} 及以上（当前设备为 ${firmwareVersion}），请先在「BLE OTA」升级固件`,
         type: "error",

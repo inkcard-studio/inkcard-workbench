@@ -36,7 +36,16 @@ export function useInkAppDeploy() {
     }
 
     const requiredMinFw = minFw ?? getMinFirmwareForFormat(checked.formatVer);
-    if (firmwareVersion && !isFirmwareCompatible(firmwareVersion, requiredMinFw)) {
+    if (!firmwareVersion) {
+      toaster.create({
+        title: "尚未读取到设备固件版本，请先稍候或刷新设备信息后再部署",
+        type: "error",
+        duration: 4500,
+        closable: true,
+      });
+      return;
+    }
+    if (!isFirmwareCompatible(firmwareVersion, requiredMinFw)) {
       toaster.create({
         title: `${appLabel}需要固件 v${requiredMinFw} 及以上（当前设备为 ${firmwareVersion}），请先在「BLE OTA」升级固件`,
         type: "error",
