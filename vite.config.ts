@@ -4,6 +4,7 @@ import babel from "@rolldown/plugin-babel";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { cloudflare } from "@cloudflare/vite-plugin";
 
 const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
   version: string;
@@ -33,7 +34,7 @@ export default defineConfig({
         });
       },
     },
-    react(), //
+    react(),
     babel({ presets: [reactCompilerPreset()] }),
     VitePWA({
       registerType: "prompt",
@@ -92,5 +93,6 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
       },
     }),
+    cloudflare(),
   ],
 });
